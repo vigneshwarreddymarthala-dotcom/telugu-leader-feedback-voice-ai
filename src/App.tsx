@@ -84,9 +84,16 @@ function loadInitialSettings(): VoiceSettings {
   }
 }
 
-function loadCitizenHistory(): FeedbackCardRecord[] {
+function getAccountHistoryKey(profile: CallerProfile): string {
+  const cleanName = (profile.name || 'guest').trim().toLowerCase().replace(/\s+/g, '_');
+  const cleanArea = (profile.area || 'ap').trim().toLowerCase().replace(/\s+/g, '_');
+  return `${CITIZEN_HISTORY_KEY}_${cleanName}_${cleanArea}`;
+}
+
+function loadCitizenHistory(profile: CallerProfile): FeedbackCardRecord[] {
+  if (!profile.name?.trim()) return [];
   try {
-    const raw = localStorage.getItem(CITIZEN_HISTORY_KEY);
+    const raw = localStorage.getItem(getAccountHistoryKey(profile));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -150,8 +157,6 @@ export function App() {
     'feedback' | 'locations' | 'questions'
   >('feedback');
   const [citizenTab, setCitizenTab] = useState<'call' | 'history'>('call');
-  const [myHistory, setMyHistory] =
-    useState<FeedbackCardRecord[]>(loadCitizenHistory);
   const [profile, setProfile] = useState<CallerProfile>(() =>
     loadSavedProfile(route.initialArea, route.initialLeader)
   );
@@ -159,6 +164,9 @@ export function App() {
     const saved = loadSavedProfile(route.initialArea, route.initialLeader);
     return Boolean(saved.name && saved.name.trim().length > 0);
   });
+  const [myHistory, setMyHistory] = useState<FeedbackCardRecord[]>(() =>
+    loadCitizenHistory(loadSavedProfile(route.initialArea, route.initialLeader))
+  );
   const [settings, setSettings] = useState<VoiceSettings>(loadInitialSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [cards, setCards] = useState<FeedbackCardRecord[]>([]);
@@ -176,10 +184,36 @@ export function App() {
   const [copyToast, setCopyToast] = useState<string | null>(null);
 
   const handleProfileChange = (next: CallerProfile) => {
-    setProfile(next);
+    const accountProfile: CallerProfile = {
+      ...next,
+      id: `citizen_${Date.now()}`,
+    };
+    setProfile(accountProfile);
+    setMyHistory(loadCitizenHistory(accountProfile));
+    setCitizenTab('call');
     setProfileEntered(true);
     try {
-      localStorage.setItem(CITIZEN_PROFILE_KEY, JSON.stringify(next));
+      localStorage.setItem(CITIZEN_PROFILE_KEY, JSON.stringify(accountProfile));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCitizenLogout = () => {
+    const freshProfile: CallerProfile = {
+      id: 'citizen-new',
+      name: '',
+      area: regions[0]?.regionName || FALLBACK_REGIONS[0].regionName,
+      phone: '',
+      leaderName: regions[0]?.leaderName || FALLBACK_REGIONS[0].leaderName,
+      party: regions[0]?.party || FALLBACK_REGIONS[0].party,
+    };
+    setProfile(freshProfile);
+    setMyHistory([]);
+    setCitizenTab('call');
+    setProfileEntered(false);
+    try {
+      localStorage.removeItem(CITIZEN_PROFILE_KEY);
     } catch {
       // ignore
     }
@@ -198,7 +232,7 @@ export function App() {
     setMyHistory((prev) => {
       const next = [card, ...prev.filter((c) => c.id !== card.id)].slice(0, 30);
       try {
-        localStorage.setItem(CITIZEN_HISTORY_KEY, JSON.stringify(next));
+        localStorage.setItem(getAccountHistoryKey(profile), JSON.stringify(next));
       } catch {
         // ignore
       }
@@ -531,7 +565,7 @@ export function App() {
             profile={profile}
             regions={regions}
             onSaveProfile={handleProfileChange}
-            onEditClick={() => setProfileEntered(false)}
+            onLogout={handleCitizenLogout}
             disabled={callActive}
           />
 

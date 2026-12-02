@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { User, MapPin, Award, ArrowRight, Edit3 } from 'lucide-react';
+import { User, MapPin, Award, ArrowRight, LogOut } from 'lucide-react';
 import type { CallerProfile, RegionLeader } from '../types';
 
 interface ProfileBarProps {
@@ -7,7 +7,7 @@ interface ProfileBarProps {
   regions: RegionLeader[];
   onSaveProfile: (profile: CallerProfile) => void;
   mode: 'onboarding' | 'compact';
-  onEditClick?: () => void;
+  onLogout?: () => void;
   disabled?: boolean;
 }
 
@@ -16,7 +16,7 @@ export function ProfileBar({
   regions,
   onSaveProfile,
   mode,
-  onEditClick,
+  onLogout,
   disabled = false,
 }: ProfileBarProps) {
   const uniqueLocations = useMemo(() => {
@@ -107,11 +107,11 @@ export function ProfileBar({
         <button
           type="button"
           disabled={disabled}
-          onClick={onEditClick}
-          className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
+          onClick={onLogout}
+          className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
         >
-          <Edit3 className="h-3.5 w-3.5" />
-          <span>Edit</span>
+          <LogOut className="h-3.5 w-3.5" />
+          <span>Log Out</span>
         </button>
       </div>
     );
