@@ -320,9 +320,10 @@ export function FeedbackCard({
                       </div>
                       <audio
                         controls
-                        preload="none"
+                        playsInline
+                        preload="metadata"
                         src={item.audioUrl}
-                        className="h-8 w-full max-w-xs"
+                        className="h-9 w-full max-w-xs"
                       />
                     </div>
                   )}

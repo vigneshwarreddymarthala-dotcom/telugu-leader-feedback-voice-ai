@@ -434,11 +434,34 @@ app.get('/api/feedback/:id/audio/:index', async (req, res) => {
     }
 
     const buffer = Buffer.from(clip.audioBase64, 'base64');
-    const contentType = (clip.mimeType || 'audio/webm').split(';')[0];
-    res.setHeader('Content-Type', contentType);
-    res.setHeader('Content-Length', String(buffer.length));
+    const contentType = (clip.mimeType || 'audio/wav').split(';')[0];
+    const total = buffer.length;
+    const range = req.headers.range;
+
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'public, max-age=86400');
+
+    // Support HTTP 206 Partial Content Range requests (required by iPhone Safari <audio>)
+    if (range) {
+      const match = range.match(/bytes=(\d*)-(\d*)/);
+      const start = match && match[1] ? parseInt(match[1], 10) : 0;
+      const end =
+        match && match[2] ? Math.min(parseInt(match[2], 10), total - 1) : total - 1;
+      if (start >= total || start > end) {
+        res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+        return;
+      }
+      const chunk = buffer.subarray(start, end + 1);
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Length', String(chunk.length));
+      res.send(chunk);
+      return;
+    }
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Length', String(total));
     res.send(buffer);
   } catch (err) {
     console.error('Audio stream error:', err);

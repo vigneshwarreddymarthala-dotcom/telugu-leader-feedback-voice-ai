@@ -21,9 +21,13 @@ import type {
 } from '../types';
 import {
   blobToBase64,
+  createUnlockedAudioContext,
+  encodePcmToWav16k,
   ensureSttCompatibleBlob,
   formatDuration,
   getSupportedAudioMimeType,
+  isIOSDevice,
+  playAudioBlobOnContext,
   playRingTone,
   speakWithBrowserFallback,
 } from '../utils/audio';
@@ -86,6 +90,7 @@ export function CallInterface({
   const streamRef = useRef<MediaStream | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const stopAudioSourceRef = useRef<(() => void) | null>(null);
   const stopListeningResolveRef = useRef<(() => void) | null>(null);
   const vadFrameRef = useRef<number | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -122,6 +127,14 @@ export function CallInterface({
     if (vadFrameRef.current) {
       cancelAnimationFrame(vadFrameRef.current);
       vadFrameRef.current = null;
+    }
+    if (stopAudioSourceRef.current) {
+      try {
+        stopAudioSourceRef.current();
+      } catch {
+        // ignore
+      }
+      stopAudioSourceRef.current = null;
     }
     if (audioElRef.current) {
       audioElRef.current.pause();
@@ -205,9 +218,28 @@ export function CallInterface({
       if (!clip) throw new Error('TTS unavailable');
       if (cancelledRef.current) return clip.provider;
 
+      // Primary path: play via the already-unlocked shared AudioContext (works reliably on iPhone Safari & Chrome iOS!)
+      if (audioCtxRef.current) {
+        try {
+          await playAudioBlobOnContext(
+            audioCtxRef.current,
+            clip.blob,
+            (stopFn) => {
+              stopAudioSourceRef.current = stopFn;
+            }
+          );
+          stopAudioSourceRef.current = null;
+          return clip.provider;
+        } catch {
+          stopAudioSourceRef.current = null;
+          // fall through to HTMLAudioElement fallback
+        }
+      }
+
       const url = URL.createObjectURL(clip.blob);
       await new Promise<void>((resolve) => {
         const audio = new Audio(url);
+        audio.setAttribute('playsinline', 'true');
         audioElRef.current = audio;
         audio.onended = () => {
           URL.revokeObjectURL(url);
@@ -235,6 +267,116 @@ export function CallInterface({
     }
   }
 
+  /**
+   * Direct Web Audio 16kHz mono PCM WAV recorder.
+   * Used on iPhone (iOS Safari & Chrome on iOS) where MediaRecorder + audio/mp4 is unreliable.
+   */
+  async function recordUserAnswerViaWebAudio(
+    stream: MediaStream,
+    ctx: AudioContext
+  ): Promise<{
+    blob: Blob;
+    mimeType: string;
+    durationSec: number;
+    fallbackTranscript: string;
+  }> {
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
+    }
+
+    const startTime = Date.now();
+    setSpeechDetected(false);
+
+    return new Promise((resolve) => {
+      let stopped = false;
+      const pcmChunks: Float32Array[] = [];
+      let heardSpeechAt: number | null = null;
+      let lastSoundAt = Date.now();
+      const maxDurationMs = 35000;
+
+      const source = ctx.createMediaStreamSource(stream);
+      const processor = ctx.createScriptProcessor(4096, 1, 1);
+      const silentGain = ctx.createGain();
+      silentGain.gain.value = 0;
+
+      const finishRecording = () => {
+        if (stopped) return;
+        stopped = true;
+        stopListeningResolveRef.current = null;
+        setMicLevel(0);
+
+        try {
+          processor.onaudioprocess = null;
+          source.disconnect();
+          processor.disconnect();
+          silentGain.disconnect();
+        } catch {
+          // ignore
+        }
+
+        const wavBlob = encodePcmToWav16k(pcmChunks, ctx.sampleRate);
+        const durationSec = Math.max(
+          1,
+          Math.round((Date.now() - startTime) / 1000)
+        );
+        resolve({
+          blob: wavBlob,
+          mimeType: 'audio/wav',
+          durationSec,
+          fallbackTranscript: '',
+        });
+      };
+
+      stopListeningResolveRef.current = finishRecording;
+
+      processor.onaudioprocess = (event) => {
+        if (stopped || cancelledRef.current) return;
+        const input = event.inputBuffer.getChannelData(0);
+        // Copy samples so buffer reuse doesn't overwrite recorded audio
+        const copy = new Float32Array(input.length);
+        copy.set(input);
+        pcmChunks.push(copy);
+
+        // Compute live RMS for visualizer + VAD
+        let sum = 0;
+        for (let i = 0; i < copy.length; i++) {
+          sum += copy[i] * copy[i];
+        }
+        const rms = Math.sqrt(sum / copy.length);
+        const level = Math.min(100, Math.round(rms * 420));
+        setMicLevel(level);
+
+        const now = Date.now();
+        // Slightly more sensitive threshold on iPhone mic
+        if (rms > 0.02) {
+          if (!heardSpeechAt) {
+            heardSpeechAt = now;
+            setSpeechDetected(true);
+          }
+          lastSoundAt = now;
+        }
+
+        if (
+          settings.autoAdvance &&
+          heardSpeechAt &&
+          now - heardSpeechAt > 1000 &&
+          now - lastSoundAt > 1900
+        ) {
+          finishRecording();
+          return;
+        }
+
+        if (now - startTime > maxDurationMs) {
+          finishRecording();
+        }
+      };
+
+      source.connect(processor);
+      processor.connect(silentGain);
+      silentGain.connect(ctx.destination);
+    });
+  }
+
   async function recordUserAnswer(
     stream: MediaStream
   ): Promise<{
@@ -244,40 +386,51 @@ export function CallInterface({
     fallbackTranscript: string;
   }> {
     const mimeType = getSupportedAudioMimeType();
+    const useWebAudioPcm =
+      isIOSDevice() ||
+      typeof MediaRecorder === 'undefined' ||
+      (!mimeType.includes('webm') && !mimeType.includes('ogg'));
+
+    if (useWebAudioPcm && audioCtxRef.current) {
+      return recordUserAnswerViaWebAudio(stream, audioCtxRef.current);
+    }
+
     const chunks: Blob[] = [];
     const recorder = mimeType
       ? new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 32000 })
       : new MediaRecorder(stream);
     mediaRecorderRef.current = recorder;
 
-    // Optional silent Web Speech API capture as an offline-only backup transcript
+    // Only use optional Web Speech fallback on non-iOS desktop browsers
     let browserTranscript = '';
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let speechRec: any = null;
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const SpeechRecCtor =
-        (window as unknown as { SpeechRecognition?: any }).SpeechRecognition ||
-        (window as unknown as { webkitSpeechRecognition?: any })
-          .webkitSpeechRecognition;
-      if (SpeechRecCtor) {
-        speechRec = new SpeechRecCtor();
-        speechRec.lang = 'te-IN';
-        speechRec.continuous = true;
-        speechRec.interimResults = false;
+    if (!isIOSDevice()) {
+      try {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        speechRec.onresult = (event: any) => {
-          const parts: string[] = [];
-          for (let i = 0; i < event.results.length; i++) {
-            parts.push(event.results[i][0].transcript);
-          }
-          browserTranscript = parts.join(' ').trim();
-        };
-        speechRec.onerror = () => {};
-        speechRec.start();
+        const SpeechRecCtor =
+          (window as unknown as { SpeechRecognition?: any }).SpeechRecognition ||
+          (window as unknown as { webkitSpeechRecognition?: any })
+            .webkitSpeechRecognition;
+        if (SpeechRecCtor) {
+          speechRec = new SpeechRecCtor();
+          speechRec.lang = 'te-IN';
+          speechRec.continuous = true;
+          speechRec.interimResults = false;
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          speechRec.onresult = (event: any) => {
+            const parts: string[] = [];
+            for (let i = 0; i < event.results.length; i++) {
+              parts.push(event.results[i][0].transcript);
+            }
+            browserTranscript = parts.join(' ').trim();
+          };
+          speechRec.onerror = () => {};
+          speechRec.start();
+        }
+      } catch {
+        speechRec = null;
       }
-    } catch {
-      speechRec = null;
     }
 
     const startTime = Date.now();
@@ -285,6 +438,8 @@ export function CallInterface({
 
     return new Promise((resolve) => {
       let stopped = false;
+      let micSourceNode: MediaStreamAudioSourceNode | null = null;
+      let analyserNode: AnalyserNode | null = null;
 
       const finishRecording = () => {
         if (stopped) return;
@@ -294,6 +449,12 @@ export function CallInterface({
         if (vadFrameRef.current) {
           cancelAnimationFrame(vadFrameRef.current);
           vadFrameRef.current = null;
+        }
+        try {
+          micSourceNode?.disconnect();
+          analyserNode?.disconnect();
+        } catch {
+          // ignore
         }
         setMicLevel(0);
 
@@ -332,67 +493,66 @@ export function CallInterface({
 
       recorder.start(250);
 
-      // Real-time microphone level meter + optional VAD auto-advance
+      // Real-time microphone level meter + optional VAD auto-advance using our shared unlocked AudioContext
       try {
-        const AudioCtx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext: typeof AudioContext })
-            .webkitAudioContext;
-        const ctx = new AudioCtx();
-        audioCtxRef.current = ctx;
-        const source = ctx.createMediaStreamSource(stream);
-        const analyser = ctx.createAnalyser();
-        analyser.fftSize = 512;
-        source.connect(analyser);
-
-        const dataArray = new Uint8Array(analyser.fftSize);
-        let heardSpeechAt: number | null = null;
-        let lastSoundAt = Date.now();
-        const maxDurationMs = 35000;
-
-        const checkAudio = () => {
-          if (stopped || cancelledRef.current) return;
-          analyser.getByteTimeDomainData(dataArray);
-          let sum = 0;
-          for (let i = 0; i < dataArray.length; i++) {
-            const val = (dataArray[i] - 128) / 128;
-            sum += val * val;
+        const ctx = audioCtxRef.current || createUnlockedAudioContext();
+        if (ctx) {
+          if (ctx.state === 'suspended') {
+            void ctx.resume();
           }
-          const rms = Math.sqrt(sum / dataArray.length);
-          const level = Math.min(100, Math.round(rms * 380));
-          setMicLevel(level);
+          micSourceNode = ctx.createMediaStreamSource(stream);
+          analyserNode = ctx.createAnalyser();
+          analyserNode.fftSize = 512;
+          micSourceNode.connect(analyserNode);
 
-          const now = Date.now();
-          if (rms > 0.032) {
-            if (!heardSpeechAt) {
-              heardSpeechAt = now;
-              setSpeechDetected(true);
+          const dataArray = new Uint8Array(analyserNode.fftSize);
+          let heardSpeechAt: number | null = null;
+          let lastSoundAt = Date.now();
+          const maxDurationMs = 35000;
+
+          const checkAudio = () => {
+            if (stopped || cancelledRef.current || !analyserNode) return;
+            analyserNode.getByteTimeDomainData(dataArray);
+            let sum = 0;
+            for (let i = 0; i < dataArray.length; i++) {
+              const val = (dataArray[i] - 128) / 128;
+              sum += val * val;
             }
-            lastSoundAt = now;
-          }
+            const rms = Math.sqrt(sum / dataArray.length);
+            const level = Math.min(100, Math.round(rms * 380));
+            setMicLevel(level);
 
-          // Snappy hands-free auto-advance once user spoke for >= 1.0s and paused >= 1.85s
-          if (
-            settings.autoAdvance &&
-            heardSpeechAt &&
-            now - heardSpeechAt > 1000 &&
-            now - lastSoundAt > 1850
-          ) {
-            finishRecording();
-            return;
-          }
+            const now = Date.now();
+            if (rms > 0.025) {
+              if (!heardSpeechAt) {
+                heardSpeechAt = now;
+                setSpeechDetected(true);
+              }
+              lastSoundAt = now;
+            }
 
-          if (now - startTime > maxDurationMs) {
-            finishRecording();
-            return;
-          }
+            if (
+              settings.autoAdvance &&
+              heardSpeechAt &&
+              now - heardSpeechAt > 1000 &&
+              now - lastSoundAt > 1850
+            ) {
+              finishRecording();
+              return;
+            }
+
+            if (now - startTime > maxDurationMs) {
+              finishRecording();
+              return;
+            }
+
+            vadFrameRef.current = requestAnimationFrame(checkAudio);
+          };
 
           vadFrameRef.current = requestAnimationFrame(checkAudio);
-        };
-
-        vadFrameRef.current = requestAnimationFrame(checkAudio);
+        }
       } catch {
-        // Fallback if AnalyserNode fails — user can tap Done Speaking
+        // Fallback — user can tap Done Speaking
       }
     });
   }
@@ -405,16 +565,31 @@ export function CallInterface({
     setCallSeconds(0);
     cancelledRef.current = false;
 
+    // CRITICAL FOR iPHONE: Create & unlock one shared AudioContext SYNCHRONOUSLY inside the user tap gesture!
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+    }
+    const sharedCtx = createUnlockedAudioContext();
+    audioCtxRef.current = sharedCtx;
+
     try {
       setPhase('ringing');
-      setStatusNote('Requesting microphone & connecting to Telugu AI Agent...');
+      setStatusNote('Requesting microphone & connecting to AI Voice Agent...');
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error(
+          'Microphone is unavailable in this browser. Please open the link in Safari or Chrome over HTTPS.'
+        );
+      }
 
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
+        audio: isIOSDevice()
+          ? true
+          : {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
       });
 
       if (cancelledRef.current) {
@@ -422,6 +597,11 @@ export function CallInterface({
         return;
       }
       streamRef.current = stream;
+
+      // Re-resume AudioContext after iOS mic permission prompt (iOS suspends AudioContext during permission dialogs)
+      if (sharedCtx && sharedCtx.state === 'suspended') {
+        await sharedCtx.resume().catch(() => {});
+      }
 
       // Fetch questions immediately in parallel with a short natural ringtone
       const questionsPromise = fetch('/api/questions', {
@@ -441,10 +621,8 @@ export function CallInterface({
       const qDataAndPreload = questionsPromise.then(async (data) => {
         const lang: InterviewLanguageCode = data.language || interviewLanguage;
         if (data.questions[0]) {
-          // Wait for Q1 audio so there is ZERO awkward silence when call connects
           await fetchTtsClip(data.questions[0].textTelugu, lang);
         }
-        // Preload remaining questions & closing in the background without blocking
         for (let idx = 1; idx < data.questions.length; idx++) {
           void fetchTtsClip(data.questions[idx].textTelugu, lang);
         }
@@ -454,7 +632,7 @@ export function CallInterface({
 
       const [loadedPayload] = await Promise.all([
         qDataAndPreload,
-        playRingTone(850),
+        playRingTone(850, sharedCtx),
       ]);
 
       const {
@@ -493,10 +671,6 @@ export function CallInterface({
         );
 
         const recording = await recordUserAnswer(stream);
-        if (audioCtxRef.current) {
-          audioCtxRef.current.close().catch(() => {});
-          audioCtxRef.current = null;
-        }
         if (cancelledRef.current) return;
 
         // 3. Transcribe in the background so we IMMEDIATELY ask the next question with zero robotic delay!

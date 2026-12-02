@@ -1,3 +1,12 @@
+export function isIOSDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return (
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+}
+
 export function getSupportedAudioMimeType(): string {
   const candidates = [
     'audio/webm;codecs=opus',
@@ -28,8 +37,76 @@ export function blobToBase64(blob: Blob): Promise<string> {
 }
 
 /**
- * Converts Safari/iOS audio/mp4 (or other non-Opus) blobs into 16kHz mono PCM WAV
- * so Google Cloud Speech-to-Text transcribes Safari recordings cleanly.
+ * Encodes raw Float32 PCM chunks into a standard 16kHz 16-bit mono WAV Blob.
+ * Works 100% natively on iPhone (iOS Safari & Chrome on iOS) and transcribes cleanly on Google Cloud STT.
+ */
+export function encodePcmToWav16k(
+  chunks: Float32Array[],
+  inputSampleRate: number
+): Blob {
+  let totalLength = 0;
+  for (const c of chunks) totalLength += c.length;
+
+  const merged = new Float32Array(totalLength);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.length;
+  }
+
+  const targetRate = 16000;
+  let samples: Float32Array;
+  if (inputSampleRate === targetRate || totalLength === 0) {
+    samples = merged;
+  } else {
+    const ratio = inputSampleRate / targetRate;
+    const newLength = Math.max(1, Math.floor(totalLength / ratio));
+    samples = new Float32Array(newLength);
+    for (let i = 0; i < newLength; i++) {
+      const start = Math.floor(i * ratio);
+      const end = Math.min(totalLength, Math.floor((i + 1) * ratio));
+      let sum = 0;
+      let count = 0;
+      for (let j = start; j < end; j++) {
+        sum += merged[j];
+        count++;
+      }
+      samples[i] = count > 0 ? sum / count : merged[start] || 0;
+    }
+  }
+
+  const wavBuffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(wavBuffer);
+  const writeStr = (pos: number, s: string) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(pos + i, s.charCodeAt(i));
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, targetRate, true);
+  view.setUint32(28, targetRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, samples.length * 2, true);
+
+  let pos = 44;
+  for (let i = 0; i < samples.length; i++) {
+    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(pos, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+    pos += 2;
+  }
+
+  return new Blob([wavBuffer], { type: 'audio/wav' });
+}
+
+/**
+ * Converts non-Opus/non-WAV blobs into 16kHz mono PCM WAV for Google Cloud STT.
  */
 export async function ensureSttCompatibleBlob(
   blob: Blob,
@@ -48,52 +125,11 @@ export async function ensureSttCompatibleBlob(
     const arrayBuf = await blob.arrayBuffer();
     const decodeCtx = new AudioCtx();
     const decoded = await decodeCtx.decodeAudioData(arrayBuf.slice(0));
+    const channelData = decoded.getChannelData(0);
+    const sampleRate = decoded.sampleRate;
     await decodeCtx.close();
-
-    const targetRate = 16000;
-    const offline = new OfflineAudioContext(
-      1,
-      Math.max(1, Math.ceil(decoded.duration * targetRate)),
-      targetRate
-    );
-    const source = offline.createBufferSource();
-    source.buffer = decoded;
-    source.connect(offline.destination);
-    source.start(0);
-    const rendered = await offline.startRendering();
-    const samples = rendered.getChannelData(0);
-
-    const wavBuffer = new ArrayBuffer(44 + samples.length * 2);
-    const view = new DataView(wavBuffer);
-    const writeStr = (offset: number, s: string) => {
-      for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
-    };
-
-    writeStr(0, 'RIFF');
-    view.setUint32(4, 36 + samples.length * 2, true);
-    writeStr(8, 'WAVE');
-    writeStr(12, 'fmt ');
-    view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true);
-    view.setUint16(22, 1, true);
-    view.setUint32(24, targetRate, true);
-    view.setUint32(28, targetRate * 2, true);
-    view.setUint16(32, 2, true);
-    view.setUint16(34, 16, true);
-    writeStr(36, 'data');
-    view.setUint32(40, samples.length * 2, true);
-
-    let offset = 44;
-    for (let i = 0; i < samples.length; i++) {
-      const clamped = Math.max(-1, Math.min(1, samples[i]));
-      view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
-      offset += 2;
-    }
-
-    return {
-      blob: new Blob([wavBuffer], { type: 'audio/wav' }),
-      mimeType: 'audio/wav',
-    };
+    const wavBlob = encodePcmToWav16k([channelData], sampleRate);
+    return { blob: wavBlob, mimeType: 'audio/wav' };
   } catch {
     return { blob, mimeType };
   }
@@ -106,18 +142,97 @@ export function formatDuration(seconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-export async function playRingTone(durationMs = 1350): Promise<void> {
+/**
+ * Synchronously creates and unlocks a shared AudioContext inside a user tap gesture.
+ * Critical for iPhone (iOS Safari & Chrome on iOS) playback and mic monitoring.
+ */
+export function createUnlockedAudioContext(): AudioContext | null {
   try {
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext })
         .webkitAudioContext;
-    if (!AudioCtx) {
+    if (!AudioCtx) return null;
+
+    const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
+    // Play a 1-sample silent buffer to permanently unlock iOS audio output
+    const silent = ctx.createBuffer(1, 1, 22050);
+    const src = ctx.createBufferSource();
+    src.buffer = silent;
+    src.connect(ctx.destination);
+    src.start(0);
+    return ctx;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Plays an MP3/audio Blob directly on the already-unlocked AudioContext (bypasses iOS autoplay blocks).
+ */
+export async function playAudioBlobOnContext(
+  ctx: AudioContext,
+  blob: Blob,
+  registerStop: (stopFn: () => void) => void
+): Promise<void> {
+  if (ctx.state === 'suspended') {
+    await ctx.resume();
+  }
+  const arrayBuf = await blob.arrayBuffer();
+  const decoded = await new Promise<AudioBuffer>((resolve, reject) => {
+    const res = ctx.decodeAudioData(
+      arrayBuf.slice(0),
+      (buf) => resolve(buf),
+      (err) => reject(err)
+    );
+    if (res && typeof (res as Promise<AudioBuffer>).then === 'function') {
+      (res as Promise<AudioBuffer>).then(resolve, reject);
+    }
+  });
+
+  return new Promise<void>((resolve) => {
+    let finished = false;
+    const source = ctx.createBufferSource();
+    source.buffer = decoded;
+    source.connect(ctx.destination);
+
+    const done = () => {
+      if (finished) return;
+      finished = true;
+      resolve();
+    };
+
+    registerStop(() => {
+      try {
+        source.stop();
+      } catch {
+        // ignore
+      }
+      done();
+    });
+
+    source.onended = done;
+    source.start(0);
+  });
+}
+
+export async function playRingTone(
+  durationMs = 850,
+  sharedCtx?: AudioContext | null
+): Promise<void> {
+  try {
+    const ctx = sharedCtx || createUnlockedAudioContext();
+    if (!ctx) {
       await new Promise((r) => setTimeout(r, durationMs));
       return;
     }
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
+    }
 
-    const ctx = new AudioCtx();
     const osc1 = ctx.createOscillator();
     const osc2 = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -127,27 +242,38 @@ export async function playRingTone(durationMs = 1350): Promise<void> {
     osc1.frequency.value = 440;
     osc2.frequency.value = 480;
 
-    gain.gain.setValueAtTime(0.001, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.08, ctx.currentTime + 0.05);
-    gain.gain.setValueAtTime(0.08, ctx.currentTime + 0.55);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.65);
+    const now = ctx.currentTime;
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.08, now + 0.05);
+    gain.gain.setValueAtTime(0.08, now + 0.35);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.43);
 
-    gain.gain.setValueAtTime(0.001, ctx.currentTime + 0.78);
-    gain.gain.exponentialRampToValueAtTime(0.08, ctx.currentTime + 0.83);
-    gain.gain.setValueAtTime(0.08, ctx.currentTime + 1.25);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1.35);
+    gain.gain.setValueAtTime(0.001, now + 0.52);
+    gain.gain.exponentialRampToValueAtTime(0.08, now + 0.57);
+    gain.gain.setValueAtTime(0.08, now + 0.78);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.84);
 
     osc1.connect(gain);
     osc2.connect(gain);
     gain.connect(ctx.destination);
 
-    osc1.start();
-    osc2.start();
+    osc1.start(now);
+    osc2.start(now);
 
     await new Promise((r) => setTimeout(r, durationMs));
-    osc1.stop();
-    osc2.stop();
-    await ctx.close();
+    try {
+      osc1.stop();
+      osc2.stop();
+      osc1.disconnect();
+      osc2.disconnect();
+      gain.disconnect();
+    } catch {
+      // ignore
+    }
+
+    if (!sharedCtx) {
+      await ctx.close();
+    }
   } catch {
     await new Promise((r) => setTimeout(r, durationMs));
   }
@@ -162,7 +288,7 @@ export function speakWithBrowserFallback(text: string): Promise<void> {
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = 'te-IN';
-    utter.rate = 0.95;
+    utter.rate = 0.98;
     utter.onend = () => resolve();
     utter.onerror = () => resolve();
     window.speechSynthesis.speak(utter);
