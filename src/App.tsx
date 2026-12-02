@@ -654,7 +654,7 @@ export function App() {
         </div>
       </main>
 
-      {/* Citizen Mobile Bottom Bar (Ring Call & My History only) */}
+      {/* Citizen Mobile Bottom Bar (Telugu + English labels) */}
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:hidden">
         <div className="grid grid-cols-2 gap-2">
           <button
@@ -667,7 +667,7 @@ export function App() {
             }`}
           >
             <PhoneCall className="h-5 w-5" />
-            <span>Ring Call</span>
+            <span className="font-telugu">కాల్ · Ring</span>
           </button>
 
           <button
@@ -680,9 +680,9 @@ export function App() {
             }`}
           >
             <History className="h-5 w-5" />
-            <span>My History</span>
+            <span className="font-telugu">నా ఫీడ్‌బ్యాక్ · History</span>
             {myHistory.length > 0 && (
-              <span className="absolute top-1.5 right-10 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-500 px-1 text-[9px] font-extrabold text-white">
+              <span className="absolute top-1.5 right-6 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-500 px-1 text-[9px] font-extrabold text-white">
                 {myHistory.length}
               </span>
             )}

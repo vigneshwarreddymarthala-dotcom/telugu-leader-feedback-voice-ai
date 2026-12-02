@@ -844,24 +844,24 @@ export function CallInterface({
               <span
                 className={`h-2.5 w-2.5 rounded-full ${
                   phase === 'idle'
-                    ? 'bg-slate-500'
+                    ? 'bg-emerald-400'
                     : phase === 'listening'
                       ? 'animate-pulse bg-rose-400'
                       : 'animate-pulse bg-emerald-400'
                 }`}
               />
-              <span className="font-semibold tracking-wide uppercase">
+              <span className="font-telugu font-bold tracking-wide">
                 {phase === 'idle'
-                  ? 'Ready to Call'
+                  ? 'Ready · సిద్ధంగా ఉంది'
                   : phase === 'ringing'
-                    ? 'Ringing...'
+                    ? 'Connecting · కనెక్ట్ అవుతోంది...'
                     : phase === 'ai_speaking'
-                      ? 'AI Speaking (తెలుగు)'
+                      ? 'వినండి · Listen...'
                       : phase === 'listening'
-                        ? 'Recording Your Voice'
+                        ? 'ఇప్పుడు మాట్లాడండి · Speak Now'
                         : phase === 'transcribing'
-                          ? 'Processing Answer'
-                          : 'Creating Feedback Card'}
+                          ? 'సేవ్ అవుతోంది · Saving...'
+                          : 'కార్డ్ సిద్ధమవుతోంది · Finishing...'}
               </span>
             </div>
 
@@ -873,70 +873,49 @@ export function CallInterface({
           </div>
 
           {/* Centerpiece Content */}
-          <div className="relative mt-8 flex flex-col items-center text-center">
+          <div className="relative mt-6 flex flex-col items-center text-center sm:mt-8">
             {phase === 'idle' ? (
               <>
-                <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-emerald-300">
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3.5 py-1 text-xs font-semibold text-emerald-300 ring-1 ring-white/15">
                   <Sparkles className="h-3.5 w-3.5" />
                   <span>
                     {profile.leaderName} · {profile.area}
                   </span>
                 </div>
 
-                <h2 className="font-telugu mt-1.5 max-w-xl text-xl font-bold tracking-tight text-white sm:text-2xl">
-                  మీ నాయకుడిపై అభిప్రాయం చెప్పండి
+                <h2 className="font-telugu mt-3 max-w-md text-xl font-extrabold tracking-tight text-white sm:text-2xl">
+                  కాల్ చేసి మీ అభిప్రాయం చెప్పండి
                 </h2>
-                <p className="mt-1 max-w-sm text-xs text-slate-300 sm:text-sm">
-                  Tap <strong className="text-white">Ring</strong> to answer{' '}
-                  {questionTemplates.length || 4} quick voice questions about{' '}
-                  <strong className="text-emerald-300">{profile.leaderName}</strong>.
+                <p className="mt-1.5 max-w-xs text-xs text-slate-300 sm:text-sm">
+                  Tap <strong className="text-white">Ring</strong> and answer{' '}
+                  {questionTemplates.length || 4} short questions in Telugu or English.
                 </p>
 
                 {/* Big Pulsing Ring Button */}
-                <div className="relative my-8 flex items-center justify-center sm:my-10">
-                  <span className="animate-ring-pulse absolute h-32 w-32 rounded-full bg-emerald-500/35" />
-                  <span className="animate-ring-pulse-delayed absolute h-32 w-32 rounded-full bg-emerald-400/25" />
+                <div className="relative my-9 flex items-center justify-center sm:my-10">
+                  <span className="animate-ring-pulse absolute h-36 w-36 rounded-full bg-emerald-500/35" />
+                  <span className="animate-ring-pulse-delayed absolute h-36 w-36 rounded-full bg-emerald-400/25" />
                   <button
                     type="button"
                     onClick={handleStartRing}
-                    className="group relative flex h-32 w-32 flex-col items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-emerald-600 text-white shadow-2xl shadow-emerald-500/40 ring-4 ring-emerald-400/30 transition-transform duration-200 hover:scale-105 active:scale-95"
+                    className="group relative flex h-36 w-36 flex-col items-center justify-center rounded-full bg-gradient-to-br from-emerald-400 to-emerald-600 text-white shadow-2xl shadow-emerald-500/40 ring-4 ring-emerald-400/30 transition-transform duration-200 hover:scale-105 active:scale-95"
                   >
-                    <Phone className="h-9 w-9 transition-transform group-hover:rotate-12" />
-                    <span className="mt-1.5 text-base font-extrabold tracking-wide uppercase">
+                    <Phone className="h-10 w-10 transition-transform group-hover:rotate-12" />
+                    <span className="mt-1.5 text-lg font-extrabold tracking-wide uppercase">
                       Ring
                     </span>
-                    <span className="font-telugu text-[11px] font-medium text-emerald-50">
+                    <span className="font-telugu text-xs font-semibold text-emerald-50">
                       కాల్ చేయండి
                     </span>
                   </button>
                 </div>
 
-                {/* Live Admin-Configured Questions Preview */}
-                <div className="grid w-full max-w-2xl grid-cols-2 gap-2 text-left sm:grid-cols-4">
-                  {(questionTemplates.length > 0
-                    ? questionTemplates
-                    : [
-                        { id: '1', labelTelugu: 'పేరు & ప్రాంతం', labelEnglish: 'Name & Area' },
-                        { id: '2', labelTelugu: 'నాయకుడి మద్దతు', labelEnglish: 'Leader Support' },
-                        { id: '3', labelTelugu: 'పనితీరు', labelEnglish: 'Performance' },
-                        { id: '4', labelTelugu: 'ఇతర మాటలు', labelEnglish: 'Anything Else' },
-                      ]
-                  ).map((step, i) => (
-                    <div
-                      key={step.id}
-                      className="rounded-xl border border-white/10 bg-white/5 p-2.5 sm:p-3"
-                    >
-                      <span className="text-[10px] font-bold text-emerald-400">
-                        Q{i + 1}
-                      </span>
-                      <div className="font-telugu mt-0.5 truncate text-xs font-semibold text-white">
-                        {step.labelTelugu}
-                      </div>
-                      <div className="truncate text-[11px] text-slate-400">
-                        {step.labelEnglish}
-                      </div>
-                    </div>
-                  ))}
+                {/* Clean Reassuring Hint */}
+                <div className="inline-flex items-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-4 py-2 text-[11px] text-slate-300">
+                  <Mic className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <span className="font-telugu">
+                    తెలుగు లేదా ఇంగ్లీష్ లో సహజంగా మాట్లాడండి
+                  </span>
                 </div>
               </>
             ) : (
@@ -1090,20 +1069,21 @@ export function CallInterface({
       {/* Newly Generated Feedback Card right after call completion */}
       {phase === 'completed' && createdCard && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50 px-5 py-4 shadow-2xs">
             <div className="flex items-center gap-3">
-              <CheckCircle2 className="h-6 w-6 text-emerald-600" />
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white shadow-xs">
+                <CheckCircle2 className="h-5 w-5" />
+              </div>
               <div>
-                <h2 className="text-sm font-bold text-emerald-950 sm:text-base">
-                  Call Completed · Feedback Card Ready!
+                <h2 className="font-telugu text-sm font-extrabold text-emerald-950 sm:text-base">
+                  ధన్యవాదాలు {profile.name} గారు! మీ అభిప్రాయం నమోదైంది
                 </h2>
-                <p className="text-xs text-emerald-700">
-                  Click the <strong>Q &amp; A</strong> button on the card below to inspect every
-                  question, Telugu answer, and voice recording.
+                <p className="text-xs text-emerald-800">
+                  Thank you! Tap <strong>Q &amp; A</strong> below to view or replay your recorded answers.
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex w-full items-center gap-2 sm:w-auto">
               <button
                 type="button"
                 onClick={() => {
@@ -1111,10 +1091,10 @@ export function CallInterface({
                   setCreatedCard(null);
                   setCompletedAnswers([]);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-slate-800"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-slate-800 sm:w-auto"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                New Call
+                <span className="font-telugu">మళ్ళీ కాల్ · New Call</span>
               </button>
             </div>
           </div>
