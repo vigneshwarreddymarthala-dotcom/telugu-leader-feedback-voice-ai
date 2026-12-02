@@ -1,202 +1,186 @@
 import { useState } from 'react';
-import { User, MapPin, Award, Edit3, Check, ChevronDown } from 'lucide-react';
-import type { CallerProfile } from '../types';
-import { DEFAULT_PROFILES, LOCATION_OPTIONS } from '../data/profiles';
+import { User, MapPin, Award, ArrowRight, Edit3 } from 'lucide-react';
+import type { CallerProfile, RegionLeader } from '../types';
 
 interface ProfileBarProps {
   profile: CallerProfile;
-  onChangeProfile: (profile: CallerProfile) => void;
+  regions: RegionLeader[];
+  onSaveProfile: (profile: CallerProfile) => void;
+  mode: 'onboarding' | 'compact';
+  onEditClick?: () => void;
   disabled?: boolean;
 }
 
 export function ProfileBar({
   profile,
-  onChangeProfile,
+  regions,
+  onSaveProfile,
+  mode,
+  onEditClick,
   disabled = false,
 }: ProfileBarProps) {
-  const [expanded, setExpanded] = useState(false);
-  const [draft, setDraft] = useState<CallerProfile>(profile);
+  const [name, setName] = useState(profile.name);
+  const [area, setArea] = useState(profile.area || regions[0]?.regionName || '');
+  const [leaderName, setLeaderName] = useState(
+    profile.leaderName || regions[0]?.leaderName || ''
+  );
 
-  const handleSelectPreset = (id: string) => {
-    const found = DEFAULT_PROFILES.find((p) => p.id === id);
-    if (found) {
-      onChangeProfile(found);
-      setDraft(found);
-    }
+  const handleSelectRegion = (regionName: string) => {
+    setArea(regionName);
+    const match = regions.find((r) => r.regionName === regionName);
+    if (match) setLeaderName(match.leaderName);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSelectLeader = (leader: string) => {
+    setLeaderName(leader);
+    const match = regions.find((r) => r.leaderName === leader);
+    if (match) setArea(match.regionName);
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onChangeProfile({
-      ...draft,
-      id: draft.id || `custom-${Date.now()}`,
+    if (!name.trim()) return;
+    onSaveProfile({
+      ...profile,
+      name: name.trim(),
+      area: area || regions[0]?.regionName || 'Kadapa',
+      leaderName: leaderName || regions[0]?.leaderName || 'Local Leader',
     });
-    setExpanded(false);
   };
 
-  return (
-    <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs sm:p-4">
-      <div className="flex items-center justify-between gap-2.5">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/70">
-            <User className="h-5 w-5" />
+  if (mode === 'compact') {
+    return (
+      <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-white px-3.5 py-2.5 shadow-2xs">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-700">
+            <User className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <h2 className="font-telugu truncate text-sm font-bold text-slate-900">
+            <div className="truncate text-sm font-bold text-slate-900">
               {profile.name}
-            </h2>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500">
-              <span className="font-telugu inline-flex items-center gap-1 truncate">
-                <MapPin className="h-3 w-3 shrink-0 text-slate-400" />
+            </div>
+            <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500">
+              <span className="inline-flex items-center gap-0.5">
+                <MapPin className="h-3 w-3 text-slate-400" />
                 {profile.area}
               </span>
-              <span className="font-telugu inline-flex items-center gap-1 truncate text-emerald-700">
-                <Award className="h-3 w-3 shrink-0 text-emerald-600" />
-                <strong className="font-semibold">{profile.leaderName}</strong>
+              <span>·</span>
+              <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-700">
+                <Award className="h-3 w-3 text-emerald-600" />
+                {profile.leaderName}
               </span>
             </div>
           </div>
         </div>
-
         <button
           type="button"
           disabled={disabled}
-          onClick={() => {
-            setDraft(profile);
-            setExpanded((prev) => !prev);
-          }}
-          className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition active:scale-95 hover:bg-slate-100 disabled:opacity-50"
+          onClick={onEditClick}
+          className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
         >
           <Edit3 className="h-3.5 w-3.5" />
-          <span>{expanded ? 'Close' : 'Change'}</span>
+          <span>Edit</span>
         </button>
       </div>
+    );
+  }
 
-      {expanded && (
-        <div className="mt-3.5 space-y-3 border-t border-slate-100 pt-3.5">
-          <div>
-            <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Quick Switch Sample Citizen Profile
-            </label>
-            <div className="relative">
-              <select
-                disabled={disabled}
-                value={
-                  DEFAULT_PROFILES.some((p) => p.id === profile.id)
-                    ? profile.id
-                    : 'custom'
-                }
-                onChange={(e) => handleSelectPreset(e.target.value)}
-                className="font-telugu w-full appearance-none rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-9 pl-3 text-xs font-semibold text-slate-800 focus:border-emerald-500 focus:outline-none"
-              >
-                {DEFAULT_PROFILES.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} — {p.area}
-                  </option>
-                ))}
-                {!DEFAULT_PROFILES.some((p) => p.id === profile.id) && (
-                  <option value="custom">Custom Profile</option>
-                )}
-              </select>
-              <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            </div>
-          </div>
+  const isKnownRegion = regions.some((r) => r.regionName === area);
+  const isKnownLeader = regions.some((r) => r.leaderName === leaderName);
 
-          <form
-            onSubmit={handleSave}
-            className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
-          >
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                Your Name (పేరు)
-              </label>
-              <input
-                type="text"
-                required
-                value={draft.name}
-                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                Location / District (ప్రాంతం)
-              </label>
-              <select
-                value={
-                  LOCATION_OPTIONS.includes(draft.area) ? draft.area : '__custom__'
-                }
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val === '__custom__') return;
-                  const matchingProfile = DEFAULT_PROFILES.find(
-                    (p) => p.area === val
-                  );
-                  setDraft({
-                    ...draft,
-                    area: val,
-                    leaderName: matchingProfile
-                      ? matchingProfile.leaderName
-                      : draft.leaderName,
-                  });
-                }}
-                className="font-telugu mb-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 focus:border-emerald-500 focus:outline-none"
-              >
-                {LOCATION_OPTIONS.map((loc) => (
-                  <option key={loc} value={loc}>
-                    {loc}
-                  </option>
-                ))}
-                {!LOCATION_OPTIONS.includes(draft.area) && (
-                  <option value="__custom__">Custom Location</option>
-                )}
-              </select>
-              <input
-                type="text"
-                required
-                placeholder="Or type custom location..."
-                value={draft.area}
-                onChange={(e) => setDraft({ ...draft, area: e.target.value })}
-                className="font-telugu w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                Phone Number
-              </label>
-              <input
-                type="text"
-                value={draft.phone}
-                onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                Local Leader Name (స్థానిక నాయకుడు)
-              </label>
-              <input
-                type="text"
-                required
-                value={draft.leaderName}
-                onChange={(e) =>
-                  setDraft({ ...draft, leaderName: e.target.value })
-                }
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
-              />
-            </div>
-            <div className="flex justify-end sm:col-span-2">
-              <button
-                type="submit"
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-700 sm:w-auto"
-              >
-                <Check className="h-4 w-4" />
-                Save Profile
-              </button>
-            </div>
-          </form>
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="mx-auto max-w-md rounded-3xl border border-slate-200/90 bg-white p-6 shadow-md sm:p-7"
+    >
+      <div className="text-center">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200">
+          <User className="h-6 w-6" />
         </div>
-      )}
-    </div>
+        <h2 className="font-telugu mt-3 text-xl font-extrabold text-slate-900">
+          మీ వివరాలు నమోదు చేయండి
+        </h2>
+        <p className="mt-1 text-xs text-slate-500">
+          Enter your name &amp; choose your location or local leader to start the voice call.
+        </p>
+      </div>
+
+      <div className="mt-5 space-y-4">
+        <div>
+          <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-700">
+            <User className="h-3.5 w-3.5 text-indigo-500" />
+            <span>Your Name (మీ పేరు)</span>
+          </label>
+          <input
+            type="text"
+            required
+            autoFocus
+            placeholder="e.g., Ravi Kumar"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-700">
+            <MapPin className="h-3.5 w-3.5 text-emerald-600" />
+            <span>Select Location (ప్రాంతం ఎంచుకోండి)</span>
+          </label>
+          <select
+            value={isKnownRegion ? area : '__custom__'}
+            onChange={(e) => {
+              if (e.target.value !== '__custom__') {
+                handleSelectRegion(e.target.value);
+              }
+            }}
+            className="font-telugu w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-sm font-semibold text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none"
+          >
+            {regions.map((r) => (
+              <option key={r.id} value={r.regionName}>
+                {r.regionName} {r.regionLocal ? `(${r.regionLocal})` : ''}
+              </option>
+            ))}
+            {!isKnownRegion && area && (
+              <option value="__custom__">{area}</option>
+            )}
+          </select>
+        </div>
+
+        <div>
+          <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-700">
+            <Award className="h-3.5 w-3.5 text-amber-500" />
+            <span>Local Leader (స్థానిక నాయకుడు)</span>
+          </label>
+          <select
+            value={isKnownLeader ? leaderName : '__custom__'}
+            onChange={(e) => {
+              if (e.target.value !== '__custom__') {
+                handleSelectLeader(e.target.value);
+              }
+            }}
+            className="font-telugu w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-sm font-semibold text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none"
+          >
+            {regions.map((r) => (
+              <option key={r.id} value={r.leaderName}>
+                {r.leaderName} — {r.regionName}
+              </option>
+            ))}
+            {!isKnownLeader && leaderName && (
+              <option value="__custom__">{leaderName}</option>
+            )}
+          </select>
+        </div>
+
+        <button
+          type="submit"
+          className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-5 py-3.5 text-sm font-extrabold text-white shadow-md shadow-emerald-600/25 transition active:scale-98 hover:bg-emerald-700"
+        >
+          <span>Save &amp; Enter</span>
+          <span className="font-telugu text-emerald-100">· కొనసాగండి</span>
+          <ArrowRight className="h-4 w-4" />
+        </button>
+      </div>
+    </form>
   );
 }

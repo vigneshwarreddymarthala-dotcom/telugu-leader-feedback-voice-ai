@@ -1,8 +1,17 @@
 import { Firestore } from '@google-cloud/firestore';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { CallerProfile, QuestionTemplate } from './questions.js';
-import { DEFAULT_QUESTION_TEMPLATES } from './questions.js';
+import type {
+  CallerProfile,
+  InterviewConfig,
+  QuestionTemplate,
+  RegionLeader,
+} from './questions.js';
+import {
+  DEFAULT_INTERVIEW_CONFIG,
+  DEFAULT_QUESTION_TEMPLATES,
+  DEFAULT_REGIONS,
+} from './questions.js';
 import type { FeedbackSummaryResult } from './gcp.js';
 
 export interface StoredQAItem {
@@ -54,6 +63,7 @@ const CONFIG_COLLECTION = 'leader_feedback_config';
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const CARDS_FILE = path.join(DATA_DIR, 'cards.json');
 const QUESTIONS_FILE = path.join(DATA_DIR, 'questions.json');
+const REGIONS_FILE = path.join(DATA_DIR, 'regions.json');
 const AUDIO_DIR = path.join(DATA_DIR, 'audio');
 
 let firestore: Firestore | null = null;
@@ -200,57 +210,129 @@ export async function deleteFeedbackCard(cardId: string): Promise<void> {
   await writeLocalCards(filtered);
 }
 
-export async function getQuestionTemplates(): Promise<QuestionTemplate[]> {
+export async function getInterviewConfig(): Promise<InterviewConfig> {
   if (firestoreAvailable !== false) {
     try {
       const db = getFirestore();
       const doc = await db.collection(CONFIG_COLLECTION).doc('questions').get();
       firestoreAvailable = true;
       if (doc.exists) {
-        const data = doc.data() as { templates?: QuestionTemplate[] };
+        const data = doc.data() as Partial<InterviewConfig>;
         if (Array.isArray(data.templates) && data.templates.length > 0) {
-          return data.templates;
+          return {
+            language: data.language || 'te-IN',
+            templates: data.templates,
+          };
         }
       }
-      return DEFAULT_QUESTION_TEMPLATES;
+      return DEFAULT_INTERVIEW_CONFIG;
     } catch (err) {
-      console.warn('Firestore getQuestionTemplates failed, falling back to local:', err);
+      console.warn('Firestore getInterviewConfig failed, falling back to local:', err);
       firestoreAvailable = false;
     }
   }
 
   try {
     const raw = await fs.readFile(QUESTIONS_FILE, 'utf-8');
-    const parsed = JSON.parse(raw) as QuestionTemplate[];
-    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    const parsed = JSON.parse(raw) as Partial<InterviewConfig> | QuestionTemplate[];
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return { language: 'te-IN', templates: parsed };
+    }
+    if (!Array.isArray(parsed) && Array.isArray(parsed.templates) && parsed.templates.length > 0) {
+      return {
+        language: parsed.language || 'te-IN',
+        templates: parsed.templates,
+      };
+    }
   } catch {
     // use defaults
   }
-  return DEFAULT_QUESTION_TEMPLATES;
+  return DEFAULT_INTERVIEW_CONFIG;
 }
 
-export async function saveQuestionTemplates(
-  templates: QuestionTemplate[]
-): Promise<QuestionTemplate[]> {
-  const sanitized = templates.length > 0 ? templates : DEFAULT_QUESTION_TEMPLATES;
+export async function saveInterviewConfig(
+  config: InterviewConfig
+): Promise<InterviewConfig> {
+  const sanitized: InterviewConfig = {
+    language: config.language || 'te-IN',
+    templates:
+      Array.isArray(config.templates) && config.templates.length > 0
+        ? config.templates
+        : DEFAULT_QUESTION_TEMPLATES,
+  };
 
   if (firestoreAvailable !== false) {
     try {
       const db = getFirestore();
       await db.collection(CONFIG_COLLECTION).doc('questions').set({
-        templates: sanitized,
+        ...sanitized,
         updatedAt: new Date().toISOString(),
       });
       firestoreAvailable = true;
       return sanitized;
     } catch (err) {
-      console.warn('Firestore saveQuestionTemplates failed, falling back to local:', err);
+      console.warn('Firestore saveInterviewConfig failed, falling back to local:', err);
       firestoreAvailable = false;
     }
   }
 
   await ensureLocalDirs();
   await fs.writeFile(QUESTIONS_FILE, JSON.stringify(sanitized, null, 2), 'utf-8');
+  return sanitized;
+}
+
+export async function getRegionLeaders(): Promise<RegionLeader[]> {
+  if (firestoreAvailable !== false) {
+    try {
+      const db = getFirestore();
+      const doc = await db.collection(CONFIG_COLLECTION).doc('regions').get();
+      firestoreAvailable = true;
+      if (doc.exists) {
+        const data = doc.data() as { regions?: RegionLeader[] };
+        if (Array.isArray(data.regions) && data.regions.length > 0) {
+          return data.regions;
+        }
+      }
+      return DEFAULT_REGIONS;
+    } catch (err) {
+      console.warn('Firestore getRegionLeaders failed, falling back to local:', err);
+      firestoreAvailable = false;
+    }
+  }
+
+  try {
+    const raw = await fs.readFile(REGIONS_FILE, 'utf-8');
+    const parsed = JSON.parse(raw) as RegionLeader[];
+    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+  } catch {
+    // defaults
+  }
+  return DEFAULT_REGIONS;
+}
+
+export async function saveRegionLeaders(
+  regions: RegionLeader[]
+): Promise<RegionLeader[]> {
+  const sanitized =
+    Array.isArray(regions) && regions.length > 0 ? regions : DEFAULT_REGIONS;
+
+  if (firestoreAvailable !== false) {
+    try {
+      const db = getFirestore();
+      await db.collection(CONFIG_COLLECTION).doc('regions').set({
+        regions: sanitized,
+        updatedAt: new Date().toISOString(),
+      });
+      firestoreAvailable = true;
+      return sanitized;
+    } catch (err) {
+      console.warn('Firestore saveRegionLeaders failed, falling back to local:', err);
+      firestoreAvailable = false;
+    }
+  }
+
+  await ensureLocalDirs();
+  await fs.writeFile(REGIONS_FILE, JSON.stringify(sanitized, null, 2), 'utf-8');
   return sanitized;
 }
 

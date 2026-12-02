@@ -5,9 +5,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   buildInterviewQuestions,
-  DEFAULT_QUESTION_TEMPLATES,
+  DEFAULT_INTERVIEW_CONFIG,
+  DEFAULT_REGIONS,
+  getLanguageOption,
+  SUPPORTED_LANGUAGES,
   type CallerProfile,
+  type InterviewLanguageCode,
   type QuestionTemplate,
+  type RegionLeader,
 } from './questions.js';
 import {
   generateFeedbackSummary,
@@ -19,11 +24,13 @@ import {
 import {
   deleteFeedbackCard,
   getAudioClip,
-  getQuestionTemplates,
+  getInterviewConfig,
+  getRegionLeaders,
   getStorageMode,
   listFeedbackCards,
   saveFeedbackCard,
-  saveQuestionTemplates,
+  saveInterviewConfig,
+  saveRegionLeaders,
   type AudioClipData,
   type FeedbackCardRecord,
   type StoredQAItem,
@@ -68,8 +75,16 @@ app.get('/api/admin/verify', requireAdmin, (_req, res) => {
 
 app.get('/api/admin/questions', async (_req, res) => {
   try {
-    const templates = await getQuestionTemplates();
-    res.json({ templates });
+    const [config, regions] = await Promise.all([
+      getInterviewConfig(),
+      getRegionLeaders(),
+    ]);
+    res.json({
+      language: config.language,
+      templates: config.templates,
+      regions,
+      supportedLanguages: SUPPORTED_LANGUAGES,
+    });
   } catch (err) {
     console.error('Get questions error:', err);
     res.status(500).json({ error: 'Failed to load questions' });
@@ -79,6 +94,10 @@ app.get('/api/admin/questions', async (_req, res) => {
 app.put('/api/admin/questions', requireAdmin, async (req, res) => {
   try {
     const incoming = req.body?.templates;
+    const requestedLang = (req.body?.language || 'te-IN') as InterviewLanguageCode;
+    const retranslateAll = Boolean(req.body?.retranslateAll);
+    const langOpt = getLanguageOption(requestedLang);
+
     if (!Array.isArray(incoming) || incoming.length === 0) {
       res.status(400).json({ error: 'At least one question is required' });
       return;
@@ -87,31 +106,41 @@ app.put('/api/admin/questions', requireAdmin, async (req, res) => {
     const enriched: QuestionTemplate[] = [];
     for (let i = 0; i < incoming.length; i++) {
       const q = incoming[i] as Partial<QuestionTemplate>;
-      let textTelugu = (q.textTelugu || '').trim();
+      let textLocal = (q.textTelugu || '').trim();
       let textEnglish = (q.textEnglish || '').trim();
 
-      if (!textTelugu && !textEnglish) continue;
+      if (!textLocal && !textEnglish) continue;
 
-      // Auto-translate whichever side the admin left empty!
-      if (!textTelugu && textEnglish) {
-        textTelugu = await translateText(textEnglish, 'te', 'en');
-      } else if (!textEnglish && textTelugu) {
-        textEnglish = await translateText(textTelugu, 'en', 'te');
+      if (langOpt.shortCode === 'en') {
+        const baseEn = textEnglish || (await translateText(textLocal, 'en'));
+        textEnglish = baseEn;
+        textLocal = baseEn;
+      } else if (retranslateAll && textEnglish) {
+        textLocal = await translateText(textEnglish, langOpt.shortCode, 'en');
+      } else if (!textLocal && textEnglish) {
+        textLocal = await translateText(textEnglish, langOpt.shortCode, 'en');
+      } else if (!textEnglish && textLocal) {
+        textEnglish = await translateText(textLocal, 'en', langOpt.shortCode);
       }
 
       let labelEnglish = (q.labelEnglish || '').trim();
-      let labelTelugu = (q.labelTelugu || '').trim();
-      if (!labelEnglish && labelTelugu) {
-        labelEnglish = await translateText(labelTelugu, 'en', 'te');
-      } else if (!labelTelugu && labelEnglish) {
-        labelTelugu = await translateText(labelEnglish, 'te', 'en');
+      let labelLocal = (q.labelTelugu || '').trim();
+      if (langOpt.shortCode === 'en') {
+        labelEnglish = labelEnglish || labelLocal || `Question ${i + 1}`;
+        labelLocal = labelEnglish;
+      } else if (retranslateAll && labelEnglish) {
+        labelLocal = await translateText(labelEnglish, langOpt.shortCode, 'en');
+      } else if (!labelEnglish && labelLocal) {
+        labelEnglish = await translateText(labelLocal, 'en', langOpt.shortCode);
+      } else if (!labelLocal && labelEnglish) {
+        labelLocal = await translateText(labelEnglish, langOpt.shortCode, 'en');
       }
 
       enriched.push({
         id: q.id?.trim() || `custom_${Date.now()}_${i}`,
-        labelTelugu: labelTelugu || `ప్రశ్న ${i + 1}`,
+        labelTelugu: labelLocal || `Question ${i + 1}`,
         labelEnglish: labelEnglish || `Question ${i + 1}`,
-        textTelugu,
+        textTelugu: textLocal,
         textEnglish,
       });
     }
@@ -121,8 +150,11 @@ app.put('/api/admin/questions', requireAdmin, async (req, res) => {
       return;
     }
 
-    const saved = await saveQuestionTemplates(enriched);
-    res.json({ templates: saved });
+    const saved = await saveInterviewConfig({
+      language: langOpt.code,
+      templates: enriched,
+    });
+    res.json({ language: saved.language, templates: saved.templates });
   } catch (err) {
     console.error('Save questions error:', err);
     res.status(500).json({ error: 'Failed to save questions' });
@@ -131,24 +163,69 @@ app.put('/api/admin/questions', requireAdmin, async (req, res) => {
 
 app.post('/api/admin/questions/reset', requireAdmin, async (_req, res) => {
   try {
-    const saved = await saveQuestionTemplates(DEFAULT_QUESTION_TEMPLATES);
-    res.json({ templates: saved });
+    const saved = await saveInterviewConfig(DEFAULT_INTERVIEW_CONFIG);
+    res.json({ language: saved.language, templates: saved.templates });
   } catch (err) {
     console.error('Reset questions error:', err);
     res.status(500).json({ error: 'Failed to reset questions' });
   }
 });
 
+app.put('/api/admin/regions', requireAdmin, async (req, res) => {
+  try {
+    const incoming = req.body?.regions;
+    if (!Array.isArray(incoming) || incoming.length === 0) {
+      res.status(400).json({ error: 'At least one region is required' });
+      return;
+    }
+
+    const enriched: RegionLeader[] = [];
+    for (let i = 0; i < incoming.length; i++) {
+      const r = incoming[i] as Partial<RegionLeader>;
+      const regionName = (r.regionName || '').trim();
+      const leaderName = (r.leaderName || '').trim();
+      if (!regionName || !leaderName) continue;
+
+      const regionLocal =
+        (r.regionLocal || '').trim() ||
+        (await translateText(regionName, 'te', 'en'));
+      const leaderLocal =
+        (r.leaderLocal || '').trim() ||
+        (await translateText(leaderName, 'te', 'en'));
+
+      enriched.push({
+        id: r.id?.trim() || `reg_${Date.now()}_${i}`,
+        regionName,
+        regionLocal,
+        leaderName,
+        leaderLocal,
+      });
+    }
+
+    const saved = await saveRegionLeaders(
+      enriched.length > 0 ? enriched : DEFAULT_REGIONS
+    );
+    res.json({ regions: saved });
+  } catch (err) {
+    console.error('Save regions error:', err);
+    res.status(500).json({ error: 'Failed to save regions' });
+  }
+});
+
 app.post('/api/questions', async (req, res) => {
   const profile = (req.body?.profile || {}) as CallerProfile;
-  const templates = await getQuestionTemplates();
-  const payload = buildInterviewQuestions(profile, templates);
+  const [config, regions] = await Promise.all([
+    getInterviewConfig(),
+    getRegionLeaders(),
+  ]);
+  const payload = buildInterviewQuestions(profile, config, regions);
   res.json(payload);
 });
 
 app.post('/api/tts', async (req, res) => {
   try {
-    const { text, provider, voiceGender, elevenLabsVoiceId } = req.body || {};
+    const { text, languageCode, provider, voiceGender, elevenLabsVoiceId } =
+      req.body || {};
     if (!text || typeof text !== 'string') {
       res.status(400).json({ error: 'text is required' });
       return;
@@ -157,6 +234,7 @@ app.post('/api/tts', async (req, res) => {
     const elevenLabsApiKey = req.header('x-elevenlabs-key') || undefined;
     const { audio, providerUsed } = await synthesizeTeluguSpeech({
       text,
+      languageCode: languageCode || 'te-IN',
       provider: provider === 'elevenlabs' ? 'elevenlabs' : 'google',
       voiceGender: voiceGender === 'male' ? 'male' : 'female',
       elevenLabsApiKey,
@@ -181,6 +259,7 @@ app.post('/api/transcribe', async (req, res) => {
     const {
       audioBase64,
       mimeType,
+      languageCode,
       questionId,
       questionTelugu,
       questionEnglish,
@@ -195,6 +274,7 @@ app.post('/api/transcribe', async (req, res) => {
     const result = await transcribeTeluguAudio({
       audioBase64,
       mimeType: mimeType || 'audio/webm',
+      languageCode: languageCode || 'te-IN',
       questionId: questionId || 'general',
       questionTelugu: questionTelugu || '',
       questionEnglish: questionEnglish || '',
@@ -236,6 +316,7 @@ app.post('/api/feedback', async (req, res) => {
       durationSec,
       qaItems,
       voiceProvider,
+      languageCode,
     } = req.body as {
       profile: CallerProfile;
       startedAt: string;
@@ -243,6 +324,7 @@ app.post('/api/feedback', async (req, res) => {
       durationSec: number;
       qaItems: IncomingQAItem[];
       voiceProvider?: string;
+      languageCode?: InterviewLanguageCode;
     };
 
     if (!profile || !Array.isArray(qaItems) || qaItems.length === 0) {
@@ -253,6 +335,7 @@ app.post('/api/feedback', async (req, res) => {
     const id = `fc_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
     const summary = await generateFeedbackSummary({
       profile,
+      languageCode: languageCode || 'te-IN',
       qaPairs: qaItems,
     });
 
@@ -368,5 +451,5 @@ app.get('/{*splat}', (_req, res) => {
 });
 
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`PrajaVoice Telugu AI Server listening on http://0.0.0.0:${PORT}`);
+  console.log(`PrajaVoice Multi-Language AI Server listening on http://0.0.0.0:${PORT}`);
 });

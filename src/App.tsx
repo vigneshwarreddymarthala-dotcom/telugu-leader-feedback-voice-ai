@@ -16,23 +16,50 @@ import { CallInterface } from './components/CallInterface';
 import { FeedbackCard } from './components/FeedbackCard';
 import { FeedbackDashboard } from './components/FeedbackDashboard';
 import { SettingsModal } from './components/SettingsModal';
-import { DEFAULT_PROFILES } from './data/profiles';
 import type {
   CallerProfile,
   FeedbackCardRecord,
+  InterviewLanguageCode,
+  LanguageOption,
   QuestionTemplate,
+  RegionLeader,
   VoiceSettings,
 } from './types';
 
 const SETTINGS_STORAGE_KEY = 'prajavoice_settings_v1';
 const CITIZEN_HISTORY_KEY = 'prajavoice_citizen_history_v1';
+const CITIZEN_PROFILE_KEY = 'prajavoice_citizen_profile_v1';
+
+const FALLBACK_REGIONS: RegionLeader[] = [
+  {
+    id: 'reg-kadapa',
+    regionName: 'Kadapa',
+    regionLocal: 'కడప',
+    leaderName: 'Madhavi Reddy',
+    leaderLocal: 'మాధవి రెడ్డి',
+  },
+  {
+    id: 'reg-anantapur',
+    regionName: 'Anantapur',
+    regionLocal: 'అనంతపురం',
+    leaderName: 'D. Venkateswara Prasad',
+    leaderLocal: 'దగ్గుపాటి వెంకటేశ్వర ప్రసాద్',
+  },
+  {
+    id: 'reg-nellore',
+    regionName: 'Nellore',
+    regionLocal: 'నెల్లూరు',
+    leaderName: 'Ponguru Narayana',
+    leaderLocal: 'పొంగూరు నారాయణ',
+  },
+];
 
 const DEFAULT_SETTINGS: VoiceSettings = {
   provider: 'google',
   voiceGender: 'female',
   elevenLabsApiKey: '',
   elevenLabsVoiceId: '21m00Tcm4TlvDq8ikWAM',
-  displayLang: 'both',
+  displayLang: 'telugu',
   autoAdvance: true,
 };
 
@@ -55,6 +82,27 @@ function loadCitizenHistory(): FeedbackCardRecord[] {
   } catch {
     return [];
   }
+}
+
+function loadSavedProfile(initialArea?: string, initialLeader?: string): CallerProfile {
+  let base: CallerProfile = {
+    id: 'citizen-local',
+    name: '',
+    area: FALLBACK_REGIONS[0].regionName,
+    phone: '',
+    leaderName: FALLBACK_REGIONS[0].leaderName,
+  };
+  try {
+    const raw = localStorage.getItem(CITIZEN_PROFILE_KEY);
+    if (raw) {
+      base = { ...base, ...JSON.parse(raw) };
+    }
+  } catch {
+    // ignore
+  }
+  if (initialArea) base.area = initialArea;
+  if (initialLeader) base.leaderName = initialLeader;
+  return base;
 }
 
 function parseRoute(): {
@@ -93,15 +141,22 @@ export function App() {
   const [citizenTab, setCitizenTab] = useState<'call' | 'history'>('call');
   const [myHistory, setMyHistory] =
     useState<FeedbackCardRecord[]>(loadCitizenHistory);
-  const [profile, setProfile] = useState<CallerProfile>(() => {
-    const base = { ...DEFAULT_PROFILES[0] };
-    if (route.initialArea) base.area = route.initialArea;
-    if (route.initialLeader) base.leaderName = route.initialLeader;
-    return base;
+  const [profile, setProfile] = useState<CallerProfile>(() =>
+    loadSavedProfile(route.initialArea, route.initialLeader)
+  );
+  const [profileEntered, setProfileEntered] = useState<boolean>(() => {
+    const saved = loadSavedProfile(route.initialArea, route.initialLeader);
+    return Boolean(saved.name && saved.name.trim().length > 0);
   });
   const [settings, setSettings] = useState<VoiceSettings>(loadInitialSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [cards, setCards] = useState<FeedbackCardRecord[]>([]);
+  const [interviewLanguage, setInterviewLanguage] =
+    useState<InterviewLanguageCode>('te-IN');
+  const [supportedLanguages, setSupportedLanguages] = useState<LanguageOption[]>(
+    []
+  );
+  const [regions, setRegions] = useState<RegionLeader[]>(FALLBACK_REGIONS);
   const [questionTemplates, setQuestionTemplates] = useState<QuestionTemplate[]>(
     []
   );
@@ -109,12 +164,22 @@ export function App() {
   const [callActive, setCallActive] = useState(false);
   const [copyToast, setCopyToast] = useState<string | null>(null);
 
+  const handleProfileChange = (next: CallerProfile) => {
+    setProfile(next);
+    setProfileEntered(true);
+    try {
+      localStorage.setItem(CITIZEN_PROFILE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+  };
+
   const handleSettingsChange = (next: VoiceSettings) => {
     setSettings(next);
     try {
       localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(next));
     } catch {
-      // ignore storage errors
+      // ignore
     }
   };
 
@@ -124,7 +189,7 @@ export function App() {
       try {
         localStorage.setItem(CITIZEN_HISTORY_KEY, JSON.stringify(next));
       } catch {
-        // ignore storage quota
+        // ignore
       }
       return next;
     });
@@ -135,7 +200,24 @@ export function App() {
       const qRes = await fetch('/api/admin/questions');
       if (qRes.ok) {
         const qData = await qRes.json();
-        setQuestionTemplates(Array.isArray(qData.templates) ? qData.templates : []);
+        if (qData.language) setInterviewLanguage(qData.language);
+        if (Array.isArray(qData.templates)) setQuestionTemplates(qData.templates);
+        if (Array.isArray(qData.supportedLanguages)) {
+          setSupportedLanguages(qData.supportedLanguages);
+        }
+        if (Array.isArray(qData.regions) && qData.regions.length > 0) {
+          setRegions(qData.regions);
+          // Sync leader name if area matches a region and no leader set
+          setProfile((prev) => {
+            const matched = (qData.regions as RegionLeader[]).find(
+              (r) => r.regionName.toLowerCase() === prev.area.toLowerCase()
+            );
+            if (matched && !route.initialLeader) {
+              return { ...prev, area: matched.regionName, leaderName: matched.leaderName };
+            }
+            return prev;
+          });
+        }
       }
 
       if (route.isAdminRoute) {
@@ -165,7 +247,7 @@ export function App() {
       setLoadingCards(false);
       if (route.isAdminRoute) setAdminAuthorized(false);
     }
-  }, [route.isAdminRoute, route.adminToken]);
+  }, [route.isAdminRoute, route.adminToken, route.initialLeader]);
 
   useEffect(() => {
     loadAppData();
@@ -197,10 +279,12 @@ export function App() {
     setTimeout(() => setCopyToast(null), 2800);
   };
 
-  const voiceProviderLabel =
-    settings.provider === 'elevenlabs' && settings.elevenLabsApiKey
-      ? 'ElevenLabs Telugu'
-      : 'Google Cloud Telugu';
+  const activeLangObj = supportedLanguages.find(
+    (l) => l.code === interviewLanguage
+  );
+  const languageLabel = activeLangObj
+    ? activeLangObj.nameNative
+    : 'తెలుగు';
 
   // Restricted Admin Route with invalid/missing secret key
   if (route.isAdminRoute && adminAuthorized === false) {
@@ -237,14 +321,14 @@ export function App() {
     );
   }
 
-  // ADMIN PORTAL (Only accessible via secret /admin/<key> link)
+  // PRIVATE ADMIN PORTAL (/admin/<key>)
   if (route.isAdminRoute && adminAuthorized) {
     return (
       <div className="min-h-screen bg-slate-50 pb-24 text-slate-900 sm:pb-10">
         <Header
           mode="admin"
+          languageLabel={languageLabel}
           onOpenSettings={() => setSettingsOpen(true)}
-          voiceProviderLabel={voiceProviderLabel}
           onCopyCitizenLink={() => handleCopyCitizenLink()}
         />
 
@@ -257,16 +341,23 @@ export function App() {
           </div>
         )}
 
-        <main className="mx-auto max-w-4xl px-4 py-4 sm:px-6 sm:py-7">
+        <main className="mx-auto max-w-4xl px-4 py-3.5 sm:px-6 sm:py-6">
           <FeedbackDashboard
             cards={cards}
             loading={loadingCards}
             displayLang={settings.displayLang}
             adminToken={route.adminToken}
+            interviewLanguage={interviewLanguage}
+            supportedLanguages={supportedLanguages}
+            regions={regions}
             adminSubTab={adminSubTab}
             onAdminSubTabChange={setAdminSubTab}
             questionTemplates={questionTemplates}
-            onQuestionTemplatesSaved={setQuestionTemplates}
+            onConfigSaved={(lang, tpls) => {
+              setInterviewLanguage(lang);
+              setQuestionTemplates(tpls);
+            }}
+            onRegionsSaved={setRegions}
             onDeleteCard={handleDeleteCard}
             onCopyCitizenLink={handleCopyCitizenLink}
           />
@@ -336,17 +427,43 @@ export function App() {
     );
   }
 
-  // PUBLIC CITIZEN PORTAL (Profile + Ring + His Own Feedback History — ZERO Admin links)
+  // PUBLIC CITIZEN PORTAL (Step 1: Save Profile -> Step 2: Ring Call + My History)
+  if (!profileEntered) {
+    return (
+      <div className="min-h-screen bg-slate-50 pb-10 text-slate-900">
+        <Header
+          mode="citizen"
+          languageLabel={languageLabel}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
+        <main className="mx-auto max-w-2xl px-4 py-6 sm:px-6 sm:py-10">
+          <ProfileBar
+            key={`${profile.area}-${profile.leaderName}`}
+            mode="onboarding"
+            profile={profile}
+            regions={regions}
+            onSaveProfile={handleProfileChange}
+          />
+        </main>
+        <SettingsModal
+          open={settingsOpen}
+          settings={settings}
+          onChange={handleSettingsChange}
+          onClose={() => setSettingsOpen(false)}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 pb-24 text-slate-900 sm:pb-10">
       <Header
         mode="citizen"
+        languageLabel={languageLabel}
         onOpenSettings={() => setSettingsOpen(true)}
-        voiceProviderLabel={voiceProviderLabel}
       />
 
-      <main className="mx-auto max-w-2xl px-4 py-4 sm:px-6 sm:py-6">
-        {/* Desktop Segmented Switcher for Citizen: Ring Call vs My History */}
+      <main className="mx-auto max-w-2xl px-4 py-3.5 sm:px-6 sm:py-6">
         <div className="mb-4 hidden grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/70 p-1 sm:grid">
           <button
             type="button"
@@ -374,10 +491,13 @@ export function App() {
           </button>
         </div>
 
-        <div className="space-y-4">
+        <div className="space-y-3.5">
           <ProfileBar
+            mode="compact"
             profile={profile}
-            onChangeProfile={setProfile}
+            regions={regions}
+            onSaveProfile={handleProfileChange}
+            onEditClick={() => setProfileEntered(false)}
             disabled={callActive}
           />
 
@@ -385,17 +505,16 @@ export function App() {
             <CallInterface
               profile={profile}
               settings={settings}
+              interviewLanguage={interviewLanguage}
               questionTemplates={questionTemplates}
               onCardCreated={handleCitizenCardCreated}
               onCallActiveChange={setCallActive}
             />
           ) : (
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="font-telugu text-base font-bold text-slate-900">
-                  My Feedback History · నా ఫీడ్‌బ్యాక్ ({myHistory.length})
-                </h2>
-              </div>
+              <h2 className="font-telugu text-base font-bold text-slate-900">
+                My Feedback History · నా ఫీడ్‌బ్యాక్ ({myHistory.length})
+              </h2>
 
               {myHistory.length === 0 ? (
                 <div className="flex flex-col items-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
@@ -406,8 +525,8 @@ export function App() {
                     No Calls Recorded Yet
                   </h3>
                   <p className="mt-1 max-w-xs text-xs text-slate-500">
-                    Tap Ring to speak with the Telugu AI agent. Your completed
-                    Feedback Cards with Q&amp;A and voice clips will be saved here.
+                    Enter your name, pick your location, and tap Ring to record
+                    your voice feedback.
                   </p>
                   <button
                     type="button"
@@ -434,7 +553,7 @@ export function App() {
         </div>
       </main>
 
-      {/* Citizen Mobile-First Bottom Bar (Call, My History, Voice — NO Admin) */}
+      {/* Citizen Mobile Bottom Bar */}
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:hidden">
         <div className="grid grid-cols-3 gap-1.5">
           <button

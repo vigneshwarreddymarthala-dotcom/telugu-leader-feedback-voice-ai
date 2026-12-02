@@ -1,7 +1,10 @@
 import textToSpeech from '@google-cloud/text-to-speech';
-import { GoogleGenAI } from '@google/genai';
 import { GoogleAuth } from 'google-auth-library';
-import type { CallerProfile } from './questions.js';
+import {
+  getLanguageOption,
+  type CallerProfile,
+  type InterviewLanguageCode,
+} from './questions.js';
 
 const PROJECT_ID =
   process.env.GOOGLE_CLOUD_PROJECT ||
@@ -31,19 +34,9 @@ function getTtsClient(): textToSpeech.TextToSpeechClient {
   return ttsClient;
 }
 
-function getGenAIClient(location = VERTEX_LOCATION): GoogleGenAI {
-  if (process.env.GEMINI_API_KEY) {
-    return new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-  }
-  return new GoogleGenAI({
-    vertexai: true,
-    project: PROJECT_ID,
-    location,
-  });
-}
-
 export interface TtsOptions {
   text: string;
+  languageCode?: InterviewLanguageCode;
   provider?: 'google' | 'elevenlabs';
   voiceGender?: 'female' | 'male';
   elevenLabsApiKey?: string;
@@ -97,14 +90,20 @@ async function synthesizeWithElevenLabs(
 
 async function synthesizeWithGoogleCloud(
   text: string,
+  languageCode: InterviewLanguageCode = 'te-IN',
   voiceGender: 'female' | 'male' = 'female'
 ): Promise<Buffer> {
   const client = getTtsClient();
-  const candidates =
+  const chirpVoice =
     voiceGender === 'male'
-      ? ['te-IN-Chirp3-HD-Charon', 'te-IN-Standard-B', 'te-IN-Standard-D']
-      : ['te-IN-Chirp3-HD-Aoede', 'te-IN-Standard-A', 'te-IN-Standard-C'];
+      ? `${languageCode}-Chirp3-HD-Charon`
+      : `${languageCode}-Chirp3-HD-Aoede`;
+  const stdVoice =
+    voiceGender === 'male'
+      ? `${languageCode}-Standard-B`
+      : `${languageCode}-Standard-A`;
 
+  const candidates = [chirpVoice, stdVoice, ''];
   let lastError: unknown;
 
   for (const voiceName of candidates) {
@@ -112,8 +111,9 @@ async function synthesizeWithGoogleCloud(
       const [response] = await client.synthesizeSpeech({
         input: { text },
         voice: {
-          languageCode: 'te-IN',
-          name: voiceName,
+          languageCode,
+          ...(voiceName ? { name: voiceName } : {}),
+          ssmlGender: voiceGender === 'male' ? 'MALE' : 'FEMALE',
         },
         audioConfig: {
           audioEncoding: 'MP3',
@@ -131,7 +131,7 @@ async function synthesizeWithGoogleCloud(
     }
   }
 
-  throw lastError || new Error('Google Cloud TTS failed for all Telugu voices');
+  throw lastError || new Error(`Google Cloud TTS failed for ${languageCode}`);
 }
 
 export async function synthesizeTeluguSpeech(options: TtsOptions): Promise<{
@@ -139,12 +139,13 @@ export async function synthesizeTeluguSpeech(options: TtsOptions): Promise<{
   providerUsed: 'google' | 'elevenlabs';
 }> {
   const cleanText = options.text.trim();
+  const lang = options.languageCode || 'te-IN';
   const elevenKey =
     options.elevenLabsApiKey?.trim() || process.env.ELEVENLABS_API_KEY?.trim();
   const useElevenLabs = options.provider === 'elevenlabs' && Boolean(elevenKey);
   const voiceKey = useElevenLabs
-    ? `el:${options.elevenLabsVoiceId || 'default'}`
-    : `gc:${options.voiceGender || 'female'}`;
+    ? `el:${lang}:${options.elevenLabsVoiceId || 'default'}`
+    : `gc:${lang}:${options.voiceGender || 'female'}`;
   const cacheKey = `${voiceKey}:${cleanText}`;
 
   const cached = ttsCache.get(cacheKey);
@@ -168,15 +169,15 @@ export async function synthesizeTeluguSpeech(options: TtsOptions): Promise<{
       providerUsed = 'elevenlabs';
     } catch (err) {
       console.warn('ElevenLabs TTS failed, falling back to Google Cloud TTS:', err);
-      audio = await synthesizeWithGoogleCloud(cleanText, options.voiceGender);
+      audio = await synthesizeWithGoogleCloud(cleanText, lang, options.voiceGender);
       providerUsed = 'google';
     }
   } else {
-    audio = await synthesizeWithGoogleCloud(cleanText, options.voiceGender);
+    audio = await synthesizeWithGoogleCloud(cleanText, lang, options.voiceGender);
     providerUsed = 'google';
   }
 
-  if (ttsCache.size > 100) {
+  if (ttsCache.size > 120) {
     const firstKey = ttsCache.keys().next().value;
     if (firstKey) ttsCache.delete(firstKey);
   }
@@ -202,24 +203,24 @@ function normalizeAudioMimeType(mimeType: string): string {
   return 'audio/webm';
 }
 
-function parseJsonResponse<T>(raw: string): T {
-  const cleaned = raw
-    .replace(/^```json\s*/i, '')
-    .replace(/^```\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
-  return JSON.parse(cleaned) as T;
-}
-
 /**
  * Translate text using Google Cloud Translation v2 API via ADC.
+ * Preserves {name}, {leader}, and {area} placeholders cleanly.
  */
 export async function translateText(
   text: string,
-  target: 'en' | 'te',
-  source?: 'en' | 'te'
+  target: 'en' | 'te' | 'hi' | 'ta' | 'kn',
+  source?: 'en' | 'te' | 'hi' | 'ta' | 'kn'
 ): Promise<string> {
   if (!text.trim()) return text;
+  if (source && source === target) return text;
+
+  // Protect template variables from being mangled by translation
+  const protectedText = text
+    .replace(/\{name\}/gi, 'ZXNAMEZX')
+    .replace(/\{leader\}/gi, 'ZXLEADERZX')
+    .replace(/\{area\}/gi, 'ZXAREAZX');
+
   try {
     const token = await getAccessToken();
     const res = await fetch(
@@ -232,7 +233,7 @@ export async function translateText(
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          q: text,
+          q: protectedText,
           target,
           ...(source ? { source } : {}),
           format: 'text',
@@ -249,27 +250,29 @@ export async function translateText(
     const data = (await res.json()) as {
       data?: { translations?: Array<{ translatedText?: string }> };
     };
-    return data.data?.translations?.[0]?.translatedText || text;
+    const translated = data.data?.translations?.[0]?.translatedText || protectedText;
+    return translated
+      .replace(/ZXNAMEZX/gi, '{name}')
+      .replace(/ZXLEADERZX/gi, '{leader}')
+      .replace(/ZXAREAZX/gi, '{area}');
   } catch (err) {
     console.warn('Cloud Translate failed:', err);
     return text;
   }
 }
 
-/**
- * Transcribe Telugu speech using Google Cloud Speech-to-Text v1p1beta1 via ADC.
- */
 async function transcribeWithCloudSTT(
   audioBase64: string,
-  mimeType: string
+  mimeType: string,
+  languageCode: InterviewLanguageCode = 'te-IN'
 ): Promise<string | null> {
   try {
     const token = await getAccessToken();
     const baseMime = normalizeAudioMimeType(mimeType);
 
     let config: Record<string, unknown> = {
-      languageCode: 'te-IN',
-      alternativeLanguageCodes: ['en-IN'],
+      languageCode,
+      alternativeLanguageCodes: languageCode === 'en-IN' ? ['te-IN'] : ['en-IN'],
       enableAutomaticPunctuation: true,
     };
 
@@ -356,23 +359,29 @@ export interface TranscriptionResult {
 export async function transcribeTeluguAudio(params: {
   audioBase64: string;
   mimeType: string;
+  languageCode?: InterviewLanguageCode;
   questionId: string;
   questionTelugu: string;
   questionEnglish: string;
   fallbackTranscript?: string;
 }): Promise<TranscriptionResult> {
-  // 1. Primary on Google Cloud: Cloud Speech-to-Text (te-IN) + Cloud Translation (te -> en)
+  const langOpt = getLanguageOption(params.languageCode);
+
   const sttTranscript = await transcribeWithCloudSTT(
     params.audioBase64,
-    params.mimeType
+    params.mimeType,
+    langOpt.code
   );
 
   if (sttTranscript) {
-    const english = await translateText(sttTranscript, 'en');
-    const isTeluguScript = /[\u0C00-\u0C7F]/.test(sttTranscript);
-    const telugu = isTeluguScript
-      ? sttTranscript
-      : await translateText(sttTranscript, 'te');
+    const english =
+      langOpt.shortCode === 'en'
+        ? sttTranscript
+        : await translateText(sttTranscript, 'en');
+    const localAnswer =
+      langOpt.shortCode === 'en'
+        ? sttTranscript
+        : sttTranscript;
 
     const extracted =
       params.questionId === 'intro'
@@ -380,7 +389,7 @@ export async function transcribeTeluguAudio(params: {
         : { extractedName: null, extractedArea: null };
 
     return {
-      answerTelugu: telugu,
+      answerTelugu: localAnswer,
       answerEnglish: english,
       heardSpeech: true,
       extractedName: extracted.extractedName,
@@ -388,54 +397,12 @@ export async function transcribeTeluguAudio(params: {
     };
   }
 
-  // 2. Optional Gemini multimodal fallback if configured with active credits
-  if (process.env.GEMINI_API_KEY) {
-    try {
-      const prompt = `Transcribe this Telugu civic feedback voice answer to: "${params.questionEnglish}".
-Return ONLY JSON: {"answerTelugu":"...","answerEnglish":"...","heardSpeech":true,"extractedName":null,"extractedArea":null}`;
-      const ai = getGenAIClient();
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              { text: prompt },
-              {
-                inlineData: {
-                  mimeType: normalizeAudioMimeType(params.mimeType),
-                  data: params.audioBase64,
-                },
-              },
-            ],
-          },
-        ],
-        config: { responseMimeType: 'application/json', temperature: 0.1 },
-      });
-      const text = response.text?.trim();
-      if (text) {
-        const parsed = parseJsonResponse<TranscriptionResult>(text);
-        return {
-          answerTelugu: parsed.answerTelugu || 'సమాధానం నమోదైంది',
-          answerEnglish: parsed.answerEnglish || 'Response recorded',
-          heardSpeech: parsed.heardSpeech !== false,
-          extractedName: parsed.extractedName || null,
-          extractedArea: parsed.extractedArea || null,
-        };
-      }
-    } catch (err) {
-      console.warn('Gemini transcribe fallback unavailable:', err);
-    }
-  }
-
-  // 3. Browser SpeechRecognition fallback if available
   if (params.fallbackTranscript && params.fallbackTranscript.trim().length > 0) {
     const raw = params.fallbackTranscript.trim();
-    const english = await translateText(raw, 'en');
-    const isTelugu = /[\u0C00-\u0C7F]/.test(raw);
-    const telugu = isTelugu ? raw : await translateText(raw, 'te');
+    const english =
+      langOpt.shortCode === 'en' ? raw : await translateText(raw, 'en');
     return {
-      answerTelugu: telugu,
+      answerTelugu: raw,
       answerEnglish: english,
       heardSpeech: true,
       extractedName: null,
@@ -516,7 +483,6 @@ function classifySentimentScore(text: string): number {
   for (const w of strongPos) {
     if (lower.includes(w)) score += 1.5;
   }
-  // Negation override: "not good" / "not supportive" should stay negative
   if (/\bnot\s+(good|supportive|helpful|happy|satisfied)\b/i.test(lower)) {
     score -= 3;
   }
@@ -547,6 +513,7 @@ function extractCivicTopics(combinedEnglish: string): string[] {
 
 export async function generateFeedbackSummary(params: {
   profile: CallerProfile;
+  languageCode?: InterviewLanguageCode;
   qaPairs: Array<{
     questionId: string;
     questionTelugu: string;
@@ -557,78 +524,8 @@ export async function generateFeedbackSummary(params: {
     extractedArea?: string | null;
   }>;
 }): Promise<FeedbackSummaryResult> {
-  // Try Gemini first if configured with active credits
-  if (process.env.GEMINI_API_KEY) {
-    try {
-      const transcriptText = params.qaPairs
-        .map(
-          (item, idx) =>
-            `Q${idx + 1} (${item.questionEnglish}):\n  Telugu: ${item.answerTelugu}\n  English: ${item.answerEnglish}`
-        )
-        .join('\n\n');
+  const langOpt = getLanguageOption(params.languageCode);
 
-      const prompt = `Analyze this Telugu voice call citizen feedback about local leader "${params.profile.leaderName}".
-Caller Profile: Name="${params.profile.name}", Area="${params.profile.area}".
-Q&A:
-${transcriptText}
-
-Return ONLY valid JSON:
-{
-  "supportStatus": "Supportive" | "Not Supportive" | "Mixed",
-  "performanceRating": "Good" | "Average" | "Poor",
-  "sentiment": "Positive" | "Neutral" | "Negative",
-  "summaryTelugu": "2-3 sentences in Telugu summarizing the feedback",
-  "summaryEnglish": "2-3 sentences in English summarizing the feedback",
-  "keyTopics": ["2-4 short tags"],
-  "confirmedName": "spoken name if given, else '${params.profile.name}'",
-  "confirmedArea": "spoken area if given, else '${params.profile.area}'"
-}`;
-
-      const ai = getGenAIClient();
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        config: { responseMimeType: 'application/json', temperature: 0.2 },
-      });
-
-      const text = response.text?.trim();
-      if (text) {
-        const parsed = parseJsonResponse<FeedbackSummaryResult>(text);
-        return {
-          supportStatus:
-            parsed.supportStatus === 'Supportive' ||
-            parsed.supportStatus === 'Not Supportive' ||
-            parsed.supportStatus === 'Mixed'
-              ? parsed.supportStatus
-              : 'Mixed',
-          performanceRating:
-            parsed.performanceRating === 'Good' ||
-            parsed.performanceRating === 'Average' ||
-            parsed.performanceRating === 'Poor'
-              ? parsed.performanceRating
-              : 'Average',
-          sentiment:
-            parsed.sentiment === 'Positive' ||
-            parsed.sentiment === 'Neutral' ||
-            parsed.sentiment === 'Negative'
-              ? parsed.sentiment
-              : 'Neutral',
-          summaryTelugu: parsed.summaryTelugu,
-          summaryEnglish: parsed.summaryEnglish,
-          keyTopics:
-            Array.isArray(parsed.keyTopics) && parsed.keyTopics.length > 0
-              ? parsed.keyTopics.slice(0, 5)
-              : ['Local Leader Feedback'],
-          confirmedName: parsed.confirmedName || params.profile.name,
-          confirmedArea: parsed.confirmedArea || params.profile.area,
-        };
-      }
-    } catch (err) {
-      console.warn('Gemini summary unavailable, using Google Cloud Translation + Analyzer:', err);
-    }
-  }
-
-  // Always-working Google Cloud Translation + Structured Civic Feedback Analyzer
   const supportQa = params.qaPairs.find((q) => q.questionId === 'support');
   const perfQa = params.qaPairs.find((q) => q.questionId === 'performance');
   const addQa = params.qaPairs.find((q) => q.questionId === 'additional');
@@ -646,7 +543,10 @@ Return ONLY valid JSON:
     ? classifySentimentScore(`${perfQa.answerEnglish} ${perfQa.answerTelugu}`)
     : supportScore;
 
-  const overallScore = supportScore + perfScore + (addQa ? classifySentimentScore(addQa.answerEnglish) * 0.5 : 0);
+  const overallScore =
+    supportScore +
+    perfScore +
+    (addQa ? classifySentimentScore(addQa.answerEnglish) * 0.5 : 0);
 
   const supportStatus: FeedbackSummaryResult['supportStatus'] =
     supportScore >= 1 ? 'Supportive' : supportScore <= -1 ? 'Not Supportive' : 'Mixed';
@@ -666,7 +566,7 @@ Return ONLY valid JSON:
   const sentences: string[] = [];
   if (supportQa && !supportQa.answerEnglish.startsWith('No clear speech')) {
     sentences.push(
-      `On leader support, ${confirmedName} noted: "${supportQa.answerEnglish}".`
+      `On ${params.profile.leaderName}'s support, ${confirmedName} said: "${supportQa.answerEnglish}".`
     );
   } else {
     sentences.push(
@@ -674,20 +574,23 @@ Return ONLY valid JSON:
     );
   }
   if (perfQa && !perfQa.answerEnglish.startsWith('No clear speech')) {
-    sentences.push(`Regarding performance, they shared: "${perfQa.answerEnglish}".`);
+    sentences.push(`On performance: "${perfQa.answerEnglish}".`);
   }
   if (addQa && !addQa.answerEnglish.startsWith('No clear speech')) {
-    sentences.push(`Additional remarks: "${addQa.answerEnglish}".`);
+    sentences.push(`Additional note: "${addQa.answerEnglish}".`);
   }
 
   const summaryEnglish = sentences.join(' ');
-  const summaryTelugu = await translateText(summaryEnglish, 'te', 'en');
+  const summaryLocal =
+    langOpt.shortCode === 'en'
+      ? summaryEnglish
+      : await translateText(summaryEnglish, langOpt.shortCode, 'en');
 
   return {
     supportStatus,
     performanceRating,
     sentiment,
-    summaryTelugu,
+    summaryTelugu: summaryLocal,
     summaryEnglish,
     keyTopics,
     confirmedName,

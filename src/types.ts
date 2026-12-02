@@ -1,3 +1,25 @@
+export type InterviewLanguageCode =
+  | 'te-IN'
+  | 'en-IN'
+  | 'hi-IN'
+  | 'ta-IN'
+  | 'kn-IN';
+
+export interface LanguageOption {
+  code: InterviewLanguageCode;
+  shortCode: 'te' | 'en' | 'hi' | 'ta' | 'kn';
+  nameNative: string;
+  nameEnglish: string;
+}
+
+export interface RegionLeader {
+  id: string;
+  regionName: string;
+  regionLocal?: string;
+  leaderName: string;
+  leaderLocal?: string;
+}
+
 export interface CallerProfile {
   id: string;
   name: string;

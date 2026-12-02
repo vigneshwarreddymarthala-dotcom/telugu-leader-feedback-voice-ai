@@ -14,6 +14,7 @@ import {
 import type {
   CallerProfile,
   FeedbackCardRecord,
+  InterviewLanguageCode,
   InterviewQuestion,
   QuestionTemplate,
   VoiceSettings,
@@ -56,6 +57,7 @@ interface RecordedAnswerDraft {
 interface CallInterfaceProps {
   profile: CallerProfile;
   settings: VoiceSettings;
+  interviewLanguage: InterviewLanguageCode;
   questionTemplates: QuestionTemplate[];
   onCardCreated: (card: FeedbackCardRecord) => void;
   onCallActiveChange: (active: boolean) => void;
@@ -64,6 +66,7 @@ interface CallInterfaceProps {
 export function CallInterface({
   profile,
   settings,
+  interviewLanguage,
   questionTemplates,
   onCardCreated,
   onCallActiveChange,
@@ -149,7 +152,10 @@ export function CallInterface({
     setMicLevel(0);
   }
 
-  async function speakTelugu(text: string): Promise<string> {
+  async function speakTelugu(
+    text: string,
+    langCode: InterviewLanguageCode = interviewLanguage
+  ): Promise<string> {
     if (cancelledRef.current) return settings.provider;
 
     try {
@@ -165,6 +171,7 @@ export function CallInterface({
         headers,
         body: JSON.stringify({
           text,
+          languageCode: langCode,
           provider: settings.provider,
           voiceGender: settings.voiceGender,
           elevenLabsVoiceId: settings.elevenLabsVoiceId || undefined,
@@ -408,12 +415,15 @@ export function CallInterface({
 
       if (!qRes.ok) throw new Error('Failed to load interview questions');
       const {
+        language: activeLang,
         questions: loadedQuestions,
         closingTelugu,
       }: {
+        language?: InterviewLanguageCode;
         questions: InterviewQuestion[];
         closingTelugu: string;
       } = await qRes.json();
+      const callLang: InterviewLanguageCode = activeLang || interviewLanguage;
 
       if (cancelledRef.current) return;
 
@@ -429,18 +439,18 @@ export function CallInterface({
         const q = loadedQuestions[i];
         setCurrentIdx(i);
 
-        // 1. AI asks question in Telugu
+        // 1. AI asks question in active language
         setPhase('ai_speaking');
-        setStatusNote(`AI is asking Question ${i + 1} of ${loadedQuestions.length} in Telugu...`);
-        voiceProviderUsed = await speakTelugu(q.textTelugu);
+        setStatusNote(`AI is asking Question ${i + 1} of ${loadedQuestions.length}...`);
+        voiceProviderUsed = await speakTelugu(q.textTelugu, callLang);
         if (cancelledRef.current) return;
 
-        // 2. Listen & record user's Telugu voice answer
+        // 2. Listen & record user's voice answer
         setPhase('listening');
         setStatusNote(
           settings.autoAdvance
-            ? 'Listening... speak in Telugu (auto-advances when you pause)'
-            : 'Listening... speak in Telugu, then tap Done Speaking'
+            ? 'Listening... speak clearly (auto-advances when you pause)'
+            : 'Listening... speak clearly, then tap Done Speaking'
         );
 
         const recording = await recordUserAnswer(stream);
@@ -452,7 +462,7 @@ export function CallInterface({
 
         // 3. Transcribe & store audio clip
         setPhase('transcribing');
-        setStatusNote('Saving your voice & transcribing Telugu answer...');
+        setStatusNote('Saving your voice & transcribing answer...');
 
         const preparedAudio = await ensureSttCompatibleBlob(
           recording.blob,
@@ -471,6 +481,7 @@ export function CallInterface({
             body: JSON.stringify({
               audioBase64,
               mimeType: preparedAudio.mimeType,
+              languageCode: callLang,
               questionId: q.id,
               questionTelugu: q.textTelugu,
               questionEnglish: q.textEnglish,
@@ -524,12 +535,13 @@ export function CallInterface({
       );
 
       const [, cardResponse] = await Promise.all([
-        speakTelugu(closingTelugu),
+        speakTelugu(closingTelugu, callLang),
         fetch('/api/feedback', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             profile,
+            languageCode: callLang,
             startedAt: callStartedAtRef.current,
             endedAt,
             durationSec: totalDurationSec,
@@ -629,18 +641,20 @@ export function CallInterface({
           <div className="relative mt-8 flex flex-col items-center text-center">
             {phase === 'idle' ? (
               <>
-                <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-emerald-300">
+                <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-emerald-300">
                   <Sparkles className="h-3.5 w-3.5" />
-                  <span>Telugu AI Voice Feedback Call</span>
+                  <span>
+                    {profile.leaderName} · {profile.area}
+                  </span>
                 </div>
 
-                <h2 className="font-telugu mt-2 max-w-xl text-xl font-bold tracking-tight text-white sm:text-3xl">
-                  స్థానిక నాయకుడిపై మీ అభిప్రాయం చెప్పండి
+                <h2 className="font-telugu mt-1.5 max-w-xl text-xl font-bold tracking-tight text-white sm:text-2xl">
+                  మీ నాయకుడిపై అభిప్రాయం చెప్పండి
                 </h2>
-                <p className="mt-1.5 max-w-md text-xs text-slate-300 sm:text-sm">
-                  Tap <strong className="text-white">Ring</strong> to connect to the Telugu
-                  AI agent ({questionTemplates.length || 4} questions). Your voice answers
-                  will automatically create a Feedback Card.
+                <p className="mt-1 max-w-sm text-xs text-slate-300 sm:text-sm">
+                  Tap <strong className="text-white">Ring</strong> to answer{' '}
+                  {questionTemplates.length || 4} quick voice questions about{' '}
+                  <strong className="text-emerald-300">{profile.leaderName}</strong>.
                 </p>
 
                 {/* Big Pulsing Ring Button */}
