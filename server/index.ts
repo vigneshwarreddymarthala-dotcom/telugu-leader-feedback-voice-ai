@@ -214,12 +214,25 @@ app.put('/api/admin/regions', requireAdmin, async (req, res) => {
 });
 
 app.post('/api/questions', async (req, res) => {
-  const profile = (req.body?.profile || {}) as CallerProfile;
+  const rawProfile = (req.body?.profile || {}) as CallerProfile;
   const [config, regions] = await Promise.all([
     getInterviewConfig(),
     getRegionLeaders(),
   ]);
-  const payload = buildInterviewQuestions(profile, config, regions);
+
+  let effectiveProfile = rawProfile;
+  // If interview is in Telugu and citizen typed their name in English, transliterate so TTS speaks their name naturally in Telugu
+  if (
+    config.language === 'te-IN' &&
+    rawProfile.name &&
+    rawProfile.name.trim() &&
+    !/[\u0C00-\u0C7F]/.test(rawProfile.name)
+  ) {
+    const teluguName = await translateText(rawProfile.name.trim(), 'te', 'en');
+    effectiveProfile = { ...rawProfile, name: teluguName || rawProfile.name };
+  }
+
+  const payload = buildInterviewQuestions(effectiveProfile, config, regions);
   res.json(payload);
 });
 

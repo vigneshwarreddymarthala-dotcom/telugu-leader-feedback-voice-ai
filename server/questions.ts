@@ -255,7 +255,15 @@ export function buildInterviewQuestions(
     language: langOpt.code,
     languageName: `${langOpt.nameNative} (${langOpt.nameEnglish})`,
     questions,
-    closingTelugu: langOpt.closingLocal,
-    closingEnglish: langOpt.closingEnglish,
+    closingTelugu:
+      isTelugu && callerLocal && callerLocal !== 'మిత్రమా'
+        ? `${callerLocal} గారు, ${langOpt.closingLocal}`
+        : isEnglish && callerEn && callerEn !== 'Friend'
+          ? `Thank you, ${callerEn}! Your feedback card is being prepared now.`
+          : langOpt.closingLocal,
+    closingEnglish:
+      callerEn && callerEn !== 'Friend'
+        ? `Thank you, ${callerEn}, for sharing your valuable feedback! Your feedback card is being prepared now.`
+        : langOpt.closingEnglish,
   };
 }
