@@ -117,7 +117,7 @@ async function synthesizeWithGoogleCloud(
         },
         audioConfig: {
           audioEncoding: 'MP3',
-          speakingRate: voiceName.includes('Chirp3') ? 1.0 : 0.98,
+          speakingRate: voiceName.includes('Chirp3') ? 1.07 : 1.04,
         },
       });
 

@@ -129,27 +129,27 @@ export const DEFAULT_QUESTION_TEMPLATES: QuestionTemplate[] = [
     labelTelugu: 'పేరు & ప్రాంతం',
     labelEnglish: 'Name & Region',
     textTelugu:
-      'నమస్కారం {name} గారు! {area} నాయకుడు {leader} గారి గురించి మీ అభిప్రాయం తెలుసుకోవడానికి కాల్ చేశాము. ముందుగా మీ పేరు మరియు మీ ప్రాంతం ఒకసారి చెప్తారా?',
+      'నమస్కారం {name} గారు! బాగున్నారా? {area} లో {leader} గారి గురించి మీ చిన్న అభిప్రాయం తెలుసుకోవాలనుకుంటున్నాము. ముందుగా మీ పేరు, ఊరు ఒకసారి చెప్తారా?',
     textEnglish:
-      'Hello {name}! We are calling to get your feedback about {leader} in {area}. First, could you please confirm your name and area?',
+      'Hello {name}! How are you? We would love to hear your quick feedback about {leader} in {area}. First, could you tell us your name and area?',
   },
   {
     id: 'support',
     labelTelugu: 'నాయకుడి మద్దతు',
     labelEnglish: 'Leader Support',
     textTelugu:
-      '{area} ప్రజలకు {leader} గారు అండగా ఉంటూ మద్దతు ఇస్తున్నారా? మీరు {leader} గారికి మద్దతు ఇస్తున్నారా?',
+      'సరే అండి. {area} ప్రజలకు {leader} గారు అండగా ఉంటూ సహాయం చేస్తున్నారా? మీరు ఆయనకు మద్దతు ఇస్తున్నారా?',
     textEnglish:
-      'Is {leader} supportive of the people in {area}, and do you support {leader}?',
+      'Okay, thank you. Is {leader} supportive and helpful to the people in {area}, and do you support {leader}?',
   },
   {
     id: 'performance',
     labelTelugu: 'పనితీరు',
     labelEnglish: 'Leader Performance',
     textTelugu:
-      '{leader} గారి పనితీరు బాగుందా? {area} లో {leader} గారు చేసిన పనుల గురించి మీ అభిప్రాయం ఏమిటి?',
+      'మరి {leader} గారి పనితీరు ఎలా ఉంది? {area} లో ఆయన చేసిన పనులు మీకు బాగున్నాయా?',
     textEnglish:
-      "Is {leader}'s performance good? What do you think about {leader}'s work in {area}?",
+      "How is {leader}'s performance? Are you happy with {leader}'s work in {area}?",
   },
   {
     id: 'additional',
@@ -158,7 +158,7 @@ export const DEFAULT_QUESTION_TEMPLATES: QuestionTemplate[] = [
     textTelugu:
       'చివరిగా, {leader} గారి గురించి మీరు ఇంకా ఏమైనా చెప్పాలనుకుంటున్నారా?',
     textEnglish:
-      'Lastly, is there anything else you would like to tell about {leader}?',
+      'Lastly, is there anything else you would like to share about {leader}?',
   },
 ];
 

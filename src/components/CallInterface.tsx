@@ -152,6 +152,48 @@ export function CallInterface({
     setMicLevel(0);
   }
 
+  const ttsPreloadMapRef = useRef<Map<string, Promise<{ blob: Blob; provider: string } | null>>>(new Map());
+
+  function fetchTtsClip(
+    text: string,
+    langCode: InterviewLanguageCode
+  ): Promise<{ blob: Blob; provider: string } | null> {
+    const key = `${langCode}:${settings.provider}:${settings.voiceGender}:${text}`;
+    const existing = ttsPreloadMapRef.current.get(key);
+    if (existing) return existing;
+
+    const promise = (async () => {
+      try {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+        };
+        if (settings.provider === 'elevenlabs' && settings.elevenLabsApiKey.trim()) {
+          headers['x-elevenlabs-key'] = settings.elevenLabsApiKey.trim();
+        }
+        const res = await fetch('/api/tts', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            text,
+            languageCode: langCode,
+            provider: settings.provider,
+            voiceGender: settings.voiceGender,
+            elevenLabsVoiceId: settings.elevenLabsVoiceId || undefined,
+          }),
+        });
+        if (!res.ok) return null;
+        const provider = res.headers.get('X-TTS-Provider') || settings.provider;
+        const blob = await res.blob();
+        return { blob, provider };
+      } catch {
+        return null;
+      }
+    })();
+
+    ttsPreloadMapRef.current.set(key, promise);
+    return promise;
+  }
+
   async function speakTelugu(
     text: string,
     langCode: InterviewLanguageCode = interviewLanguage
@@ -159,34 +201,11 @@ export function CallInterface({
     if (cancelledRef.current) return settings.provider;
 
     try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (settings.provider === 'elevenlabs' && settings.elevenLabsApiKey.trim()) {
-        headers['x-elevenlabs-key'] = settings.elevenLabsApiKey.trim();
-      }
+      const clip = await fetchTtsClip(text, langCode);
+      if (!clip) throw new Error('TTS unavailable');
+      if (cancelledRef.current) return clip.provider;
 
-      const res = await fetch('/api/tts', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          text,
-          languageCode: langCode,
-          provider: settings.provider,
-          voiceGender: settings.voiceGender,
-          elevenLabsVoiceId: settings.elevenLabsVoiceId || undefined,
-        }),
-      });
-
-      if (!res.ok) {
-        throw new Error(`TTS HTTP ${res.status}`);
-      }
-
-      const usedProvider = res.headers.get('X-TTS-Provider') || settings.provider;
-      const blob = await res.blob();
-      if (cancelledRef.current) return usedProvider;
-
-      const url = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(clip.blob);
       await new Promise<void>((resolve) => {
         const audio = new Audio(url);
         audioElRef.current = audio;
@@ -207,7 +226,7 @@ export function CallInterface({
         });
       });
 
-      return usedProvider;
+      return clip.provider;
     } catch {
       if (!cancelledRef.current) {
         await speakWithBrowserFallback(text);
@@ -352,12 +371,12 @@ export function CallInterface({
             lastSoundAt = now;
           }
 
-          // Hands-free auto-advance once user spoke for >= 1.2s and paused >= 2.5s
+          // Snappy hands-free auto-advance once user spoke for >= 1.0s and paused >= 1.85s
           if (
             settings.autoAdvance &&
             heardSpeechAt &&
-            now - heardSpeechAt > 1200 &&
-            now - lastSoundAt > 2500
+            now - heardSpeechAt > 1000 &&
+            now - lastSoundAt > 1850
           ) {
             finishRecording();
             return;
@@ -404,25 +423,45 @@ export function CallInterface({
       }
       streamRef.current = stream;
 
-      const [qRes] = await Promise.all([
-        fetch('/api/questions', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ profile }),
-        }),
-        playRingTone(1350),
+      // Fetch questions immediately in parallel with a short natural ringtone
+      const questionsPromise = fetch('/api/questions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ profile }),
+      }).then((r) => {
+        if (!r.ok) throw new Error('Failed to load interview questions');
+        return r.json() as Promise<{
+          language?: InterviewLanguageCode;
+          questions: InterviewQuestion[];
+          closingTelugu: string;
+        }>;
+      });
+
+      // Kick off Q1 audio preload the moment questions arrive, while ringtone is still playing!
+      const qDataAndPreload = questionsPromise.then(async (data) => {
+        const lang: InterviewLanguageCode = data.language || interviewLanguage;
+        if (data.questions[0]) {
+          // Wait for Q1 audio so there is ZERO awkward silence when call connects
+          await fetchTtsClip(data.questions[0].textTelugu, lang);
+        }
+        // Preload remaining questions & closing in the background without blocking
+        for (let idx = 1; idx < data.questions.length; idx++) {
+          void fetchTtsClip(data.questions[idx].textTelugu, lang);
+        }
+        void fetchTtsClip(data.closingTelugu, lang);
+        return data;
+      });
+
+      const [loadedPayload] = await Promise.all([
+        qDataAndPreload,
+        playRingTone(850),
       ]);
 
-      if (!qRes.ok) throw new Error('Failed to load interview questions');
       const {
         language: activeLang,
         questions: loadedQuestions,
         closingTelugu,
-      }: {
-        language?: InterviewLanguageCode;
-        questions: InterviewQuestion[];
-        closingTelugu: string;
-      } = await qRes.json();
+      } = loadedPayload;
       const callLang: InterviewLanguageCode = activeLang || interviewLanguage;
 
       if (cancelledRef.current) return;
@@ -431,7 +470,7 @@ export function CallInterface({
       callStartedAtRef.current = new Date().toISOString();
       callStartTimestampRef.current = Date.now();
 
-      const gatheredAnswers: RecordedAnswerDraft[] = [];
+      const transcriptionPromises: Array<Promise<RecordedAnswerDraft>> = [];
       let voiceProviderUsed: string = settings.provider;
 
       for (let i = 0; i < loadedQuestions.length; i++) {
@@ -439,9 +478,9 @@ export function CallInterface({
         const q = loadedQuestions[i];
         setCurrentIdx(i);
 
-        // 1. AI asks question in active language
+        // 1. AI asks question immediately (already preloaded in memory!)
         setPhase('ai_speaking');
-        setStatusNote(`AI is asking Question ${i + 1} of ${loadedQuestions.length}...`);
+        setStatusNote(`Question ${i + 1} of ${loadedQuestions.length}`);
         voiceProviderUsed = await speakTelugu(q.textTelugu, callLang);
         if (cancelledRef.current) return;
 
@@ -449,8 +488,8 @@ export function CallInterface({
         setPhase('listening');
         setStatusNote(
           settings.autoAdvance
-            ? 'Listening... speak clearly (auto-advances when you pause)'
-            : 'Listening... speak clearly, then tap Done Speaking'
+            ? 'Listening... speak naturally (moves on when you pause)'
+            : 'Listening... tap Done Speaking when finished'
         );
 
         const recording = await recordUserAnswer(stream);
@@ -460,73 +499,90 @@ export function CallInterface({
         }
         if (cancelledRef.current) return;
 
-        // 3. Transcribe & store audio clip
-        setPhase('transcribing');
-        setStatusNote('Saving your voice & transcribing answer...');
+        // 3. Transcribe in the background so we IMMEDIATELY ask the next question with zero robotic delay!
+        const bgTranscribe = (async (): Promise<RecordedAnswerDraft> => {
+          const preparedAudio = await ensureSttCompatibleBlob(
+            recording.blob,
+            recording.mimeType
+          );
+          const audioBase64 = await blobToBase64(preparedAudio.blob);
+          let answerTelugu = 'సమాధానం నమోదైంది';
+          let answerEnglish = 'Answer recorded';
+          let extractedName: string | null = null;
+          let extractedArea: string | null = null;
 
-        const preparedAudio = await ensureSttCompatibleBlob(
-          recording.blob,
-          recording.mimeType
-        );
-        const audioBase64 = await blobToBase64(preparedAudio.blob);
-        let answerTelugu = 'సమాధానం నమోదైంది';
-        let answerEnglish = 'Answer recorded';
-        let extractedName: string | null = null;
-        let extractedArea: string | null = null;
-
-        try {
-          const tRes = await fetch('/api/transcribe', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              audioBase64,
-              mimeType: preparedAudio.mimeType,
-              languageCode: callLang,
-              questionId: q.id,
-              questionTelugu: q.textTelugu,
-              questionEnglish: q.textEnglish,
-              fallbackTranscript: recording.fallbackTranscript,
-            }),
-          });
-          if (tRes.ok) {
-            const tData = await tRes.json();
-            answerTelugu = tData.answerTelugu || answerTelugu;
-            answerEnglish = tData.answerEnglish || answerEnglish;
-            extractedName = tData.extractedName || null;
-            extractedArea = tData.extractedArea || null;
+          try {
+            const tRes = await fetch('/api/transcribe', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                audioBase64,
+                mimeType: preparedAudio.mimeType,
+                languageCode: callLang,
+                questionId: q.id,
+                questionTelugu: q.textTelugu,
+                questionEnglish: q.textEnglish,
+                fallbackTranscript: recording.fallbackTranscript,
+              }),
+            });
+            if (tRes.ok) {
+              const tData = await tRes.json();
+              answerTelugu = tData.answerTelugu || answerTelugu;
+              answerEnglish = tData.answerEnglish || answerEnglish;
+              extractedName = tData.extractedName || null;
+              extractedArea = tData.extractedArea || null;
+            }
+          } catch {
+            if (recording.fallbackTranscript) {
+              answerTelugu = recording.fallbackTranscript;
+              answerEnglish = recording.fallbackTranscript;
+            }
           }
-        } catch {
-          if (recording.fallbackTranscript) {
-            answerTelugu = recording.fallbackTranscript;
-            answerEnglish = recording.fallbackTranscript;
-          }
-        }
 
-        const draft: RecordedAnswerDraft = {
-          questionId: q.id,
-          order: q.order,
-          labelTelugu: q.labelTelugu,
-          labelEnglish: q.labelEnglish,
-          questionTelugu: q.textTelugu,
-          questionEnglish: q.textEnglish,
-          answerTelugu,
-          answerEnglish,
-          audioBase64,
-          mimeType: preparedAudio.mimeType,
-          audioDurationSec: recording.durationSec,
-          extractedName,
-          extractedArea,
-        };
+          return {
+            questionId: q.id,
+            order: q.order,
+            labelTelugu: q.labelTelugu,
+            labelEnglish: q.labelEnglish,
+            questionTelugu: q.textTelugu,
+            questionEnglish: q.textEnglish,
+            answerTelugu,
+            answerEnglish,
+            audioBase64,
+            mimeType: preparedAudio.mimeType,
+            audioDurationSec: recording.durationSec,
+            extractedName,
+            extractedArea,
+          };
+        })();
 
-        gatheredAnswers.push(draft);
-        setCompletedAnswers([...gatheredAnswers]);
+        transcriptionPromises.push(bgTranscribe);
+        // Update progress dot immediately
+        setCompletedAnswers((prev) => [
+          ...prev,
+          {
+            questionId: q.id,
+            order: q.order,
+            labelTelugu: q.labelTelugu,
+            labelEnglish: q.labelEnglish,
+            questionTelugu: q.textTelugu,
+            questionEnglish: q.textEnglish,
+            answerTelugu: '',
+            answerEnglish: '',
+            audioBase64: null,
+            mimeType: null,
+            audioDurationSec: recording.durationSec,
+            extractedName: null,
+            extractedArea: null,
+          },
+        ]);
       }
 
       if (cancelledRef.current) return;
 
-      // 4. Play thank-you closing while generating the Feedback Card in parallel
+      // 4. Play warm thank-you closing while finishing background transcriptions & creating the Feedback Card!
       setPhase('generating');
-      setStatusNote('Generating your Feedback Card with summary & Q&A audio...');
+      setStatusNote('Finalizing your Feedback Card...');
 
       const endedAt = new Date().toISOString();
       const totalDurationSec = Math.max(
@@ -534,22 +590,27 @@ export function CallInterface({
         Math.round((Date.now() - callStartTimestampRef.current) / 1000)
       );
 
-      const [, cardResponse] = await Promise.all([
+      const [, gatheredAnswers] = await Promise.all([
         speakTelugu(closingTelugu, callLang),
-        fetch('/api/feedback', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            profile,
-            languageCode: callLang,
-            startedAt: callStartedAtRef.current,
-            endedAt,
-            durationSec: totalDurationSec,
-            qaItems: gatheredAnswers,
-            voiceProvider: voiceProviderUsed,
-          }),
-        }),
+        Promise.all(transcriptionPromises),
       ]);
+
+      if (cancelledRef.current) return;
+      setCompletedAnswers(gatheredAnswers);
+
+      const cardResponse = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          profile,
+          languageCode: callLang,
+          startedAt: callStartedAtRef.current,
+          endedAt,
+          durationSec: totalDurationSec,
+          qaItems: gatheredAnswers,
+          voiceProvider: voiceProviderUsed,
+        }),
+      });
 
       cleanupMedia();
       if (cancelledRef.current) return;
