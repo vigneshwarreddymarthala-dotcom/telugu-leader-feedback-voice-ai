@@ -62,6 +62,7 @@ export function AdminQuestionsEditor({
 
   const [newRegionName, setNewRegionName] = useState('');
   const [newRegionLeader, setNewRegionLeader] = useState('');
+  const [newRegionParty, setNewRegionParty] = useState('YSRCP');
 
   const [saving, setSaving] = useState(false);
   const [savedToast, setSavedToast] = useState<string | null>(null);
@@ -222,6 +223,7 @@ export function AdminQuestionsEditor({
           id: `reg_${Date.now()}`,
           regionName: newRegionName.trim(),
           leaderName: newRegionLeader.trim(),
+          party: newRegionParty,
         },
       ];
       const res = await fetch('/api/admin/regions', {
@@ -324,7 +326,7 @@ export function AdminQuestionsEditor({
           >
             {regionDrafts.map((r) => (
               <option key={r.id} value={r.id}>
-                {r.regionName} → {r.leaderName}
+                {r.regionName} → {r.leaderName} {r.party ? `(${r.party})` : ''}
               </option>
             ))}
           </select>
@@ -392,9 +394,14 @@ export function AdminQuestionsEditor({
                 className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
               >
                 <div className="min-w-0">
-                  <div className="font-bold text-slate-900">
-                    {r.regionName} →{' '}
+                  <div className="flex flex-wrap items-center gap-1.5 font-bold text-slate-900">
+                    <span>{r.regionName} →</span>
                     <span className="text-emerald-700">{r.leaderName}</span>
+                    {r.party && (
+                      <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
+                        {r.party}
+                      </span>
+                    )}
                   </div>
                   {(r.regionLocal || r.leaderLocal) && (
                     <div className="font-telugu text-[11px] text-slate-500">
@@ -420,11 +427,11 @@ export function AdminQuestionsEditor({
             ))}
           </div>
 
-          <form onSubmit={handleAddRegion} className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <form onSubmit={handleAddRegion} className="grid grid-cols-1 gap-2 sm:grid-cols-4">
             <input
               type="text"
               required
-              placeholder="Region (e.g., Tirupati)"
+              placeholder="Location (e.g., Kadapa)"
               value={newRegionName}
               onChange={(e) => setNewRegionName(e.target.value)}
               className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
@@ -437,12 +444,25 @@ export function AdminQuestionsEditor({
               onChange={(e) => setNewRegionLeader(e.target.value)}
               className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs focus:border-indigo-500 focus:outline-none"
             />
+            <select
+              value={newRegionParty}
+              onChange={(e) => setNewRegionParty(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="YSRCP">YSRCP</option>
+              <option value="Congress">Congress</option>
+              <option value="TDP">TDP</option>
+              <option value="Janasena">Janasena</option>
+              <option value="BJP">BJP</option>
+              <option value="BRS">BRS</option>
+              <option value="Other">Other</option>
+            </select>
             <button
               type="submit"
               disabled={saving}
               className="rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800"
             >
-              + Add Region &amp; Leader
+              + Add Leader
             </button>
           </form>
         </div>

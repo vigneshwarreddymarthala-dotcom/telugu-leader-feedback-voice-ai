@@ -18,6 +18,7 @@ export interface RegionLeader {
   regionLocal?: string;
   leaderName: string;
   leaderLocal?: string;
+  party?: string;
 }
 
 export interface CallerProfile {
@@ -26,6 +27,7 @@ export interface CallerProfile {
   area: string;
   phone: string;
   leaderName: string;
+  party?: string;
   constituency?: string;
 }
 

@@ -79,50 +79,83 @@ export interface RegionLeader {
   regionLocal?: string;
   leaderName: string;
   leaderLocal?: string;
+  party?: string;
 }
+
+export const PARTY_OPTIONS = [
+  'YSRCP',
+  'Congress',
+  'TDP',
+  'Janasena',
+  'BJP',
+  'BRS',
+  'Other',
+];
 
 export const DEFAULT_REGIONS: RegionLeader[] = [
   {
-    id: 'reg-kadapa',
+    id: 'reg-kadapa-ysrcp',
     regionName: 'Kadapa',
     regionLocal: 'కడప',
-    leaderName: 'Madhavi Reddy',
-    leaderLocal: 'మాధవి రెడ్డి',
+    leaderName: 'S. B. Amzath Basha',
+    leaderLocal: 'ఎస్.బి. అంజాద్ బాషా',
+    party: 'YSRCP',
   },
   {
-    id: 'reg-anantapur',
+    id: 'reg-kadapa-congress',
+    regionName: 'Kadapa',
+    regionLocal: 'కడప',
+    leaderName: 'Y. S. Sharmila Reddy',
+    leaderLocal: 'వై.ఎస్. షర్మిల రెడ్డి',
+    party: 'Congress',
+  },
+  {
+    id: 'reg-anantapur-ysrcp',
     regionName: 'Anantapur',
     regionLocal: 'అనంతపురం',
-    leaderName: 'D. Venkateswara Prasad',
-    leaderLocal: 'దగ్గుపాటి వెంకటేశ్వర ప్రసాద్',
+    leaderName: 'Anantha Venkatarami Reddy',
+    leaderLocal: 'అనంత వెంకటరామిరెడ్డి',
+    party: 'YSRCP',
   },
   {
-    id: 'reg-nellore',
+    id: 'reg-anantapur-congress',
+    regionName: 'Anantapur',
+    regionLocal: 'అనంతపురం',
+    leaderName: 'Vajrala Bhaskar Reddy',
+    leaderLocal: 'వజ్రాల భాస్కర్ రెడ్డి',
+    party: 'Congress',
+  },
+  {
+    id: 'reg-nellore-ysrcp',
     regionName: 'Nellore',
     regionLocal: 'నెల్లూరు',
-    leaderName: 'Ponguru Narayana',
-    leaderLocal: 'పొంగూరు నారాయణ',
+    leaderName: 'Md. Khaleel Ahmed',
+    leaderLocal: 'మహమ్మద్ ఖలీల్ అహ్మద్',
+    party: 'YSRCP',
   },
   {
-    id: 'reg-madhapur',
-    regionName: 'Madhapur (Ward 14)',
-    regionLocal: 'మాదాపూర్, వార్డ్ 14',
-    leaderName: 'Venkatesh Rao',
-    leaderLocal: 'వెంకటేష్ రావు',
+    id: 'reg-nellore-congress',
+    regionName: 'Nellore',
+    regionLocal: 'నెల్లూరు',
+    leaderName: 'Chintala Srinivasulu',
+    leaderLocal: 'చింతల శ్రీనివాసులు',
+    party: 'Congress',
   },
   {
-    id: 'reg-kukatpally',
-    regionName: 'Kukatpally (Ward 124)',
-    regionLocal: 'కూకట్‌పల్లి, వార్డ్ 124',
-    leaderName: 'M. Krishna Rao',
-    leaderLocal: 'మాధవరం కృష్ణారావు',
+    id: 'reg-badvel-ysrcp',
+    regionName: 'Badvel',
+    regionLocal: 'బద్వేల్',
+    leaderName: 'Dasari Sudha',
+    leaderLocal: 'దాసరి సుధ',
+    party: 'YSRCP',
   },
   {
-    id: 'reg-guntur',
-    regionName: 'Guntur East',
-    regionLocal: 'గుంటూరు తూర్పు',
-    leaderName: 'Nazeer Ahmed',
-    leaderLocal: 'నజీర్ అహ్మద్',
+    id: 'reg-badvel-congress',
+    regionName: 'Badvel',
+    regionLocal: 'బద్వేల్',
+    leaderName: 'Neerugattu Vijaya Jyothi',
+    leaderLocal: 'నీరుగట్టు విజయ జ్యోతి',
+    party: 'Congress',
   },
 ];
 
@@ -226,14 +259,21 @@ export function buildInterviewQuestions(
   const isTelugu = langOpt.code === 'te-IN';
   const isEnglish = langOpt.code === 'en-IN';
 
-  // Match region record if available so we get exact local + English leader & region names
-  const matchedRegion = regions.find(
-    (r) =>
-      r.regionName.toLowerCase() === profile.area?.trim().toLowerCase() ||
-      `${r.regionLocal} (${r.regionName})`.toLowerCase() ===
-        profile.area?.trim().toLowerCase() ||
-      r.regionLocal === profile.area?.trim()
-  );
+  // Match by exact leaderName first (since one region can have YSRCP & Congress leaders!), then by region
+  const matchedRegion =
+    regions.find(
+      (r) =>
+        profile.leaderName &&
+        (r.leaderName.toLowerCase() === profile.leaderName.trim().toLowerCase() ||
+          r.leaderLocal === profile.leaderName.trim())
+    ) ||
+    regions.find(
+      (r) =>
+        r.regionName.toLowerCase() === profile.area?.trim().toLowerCase() ||
+        `${r.regionLocal} (${r.regionName})`.toLowerCase() ===
+          profile.area?.trim().toLowerCase() ||
+        r.regionLocal === profile.area?.trim()
+    );
 
   const callerLocal = cleanDisplayPart(profile.name || 'మిత్రమా', isTelugu);
   const callerEn = cleanDisplayPart(profile.name || 'Friend', false);

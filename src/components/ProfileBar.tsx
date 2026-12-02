@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { User, MapPin, Award, ArrowRight, Edit3 } from 'lucide-react';
 import type { CallerProfile, RegionLeader } from '../types';
 
@@ -19,16 +19,42 @@ export function ProfileBar({
   onEditClick,
   disabled = false,
 }: ProfileBarProps) {
+  const uniqueLocations = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const r of regions) {
+      if (!map.has(r.regionName)) {
+        map.set(r.regionName, r.regionLocal || '');
+      }
+    }
+    return Array.from(map.entries()).map(([regionName, regionLocal]) => ({
+      regionName,
+      regionLocal,
+    }));
+  }, [regions]);
+
   const [name, setName] = useState(profile.name);
-  const [area, setArea] = useState(profile.area || regions[0]?.regionName || '');
-  const [leaderName, setLeaderName] = useState(
-    profile.leaderName || regions[0]?.leaderName || ''
+  const [area, setArea] = useState(
+    profile.area || uniqueLocations[0]?.regionName || ''
   );
+
+  const leadersInArea = useMemo(() => {
+    const list = regions.filter((r) => r.regionName === area);
+    return list.length > 0 ? list : regions;
+  }, [regions, area]);
+
+  const [leaderName, setLeaderName] = useState(
+    profile.leaderName || leadersInArea[0]?.leaderName || ''
+  );
+
+  const selectedLeaderObj =
+    regions.find((r) => r.leaderName === leaderName) || leadersInArea[0];
 
   const handleSelectRegion = (regionName: string) => {
     setArea(regionName);
-    const match = regions.find((r) => r.regionName === regionName);
-    if (match) setLeaderName(match.leaderName);
+    const matching = regions.filter((r) => r.regionName === regionName);
+    if (matching.length > 0) {
+      setLeaderName(matching[0].leaderName);
+    }
   };
 
   const handleSelectLeader = (leader: string) => {
@@ -43,8 +69,9 @@ export function ProfileBar({
     onSaveProfile({
       ...profile,
       name: name.trim(),
-      area: area || regions[0]?.regionName || 'Kadapa',
-      leaderName: leaderName || regions[0]?.leaderName || 'Local Leader',
+      area: area || uniqueLocations[0]?.regionName || 'Kadapa',
+      leaderName: leaderName || leadersInArea[0]?.leaderName || 'Local Leader',
+      party: selectedLeaderObj?.party || profile.party,
     });
   };
 
@@ -59,16 +86,21 @@ export function ProfileBar({
             <div className="truncate text-sm font-bold text-slate-900">
               {profile.name}
             </div>
-            <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-slate-500">
+            <div className="flex flex-wrap items-center gap-x-1.5 text-[11px] text-slate-500">
               <span className="inline-flex items-center gap-0.5">
                 <MapPin className="h-3 w-3 text-slate-400" />
                 {profile.area}
               </span>
               <span>·</span>
-              <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-700">
+              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
                 <Award className="h-3 w-3 text-emerald-600" />
                 {profile.leaderName}
               </span>
+              {profile.party && (
+                <span className="rounded-full bg-indigo-50 px-1.5 py-0.2 text-[10px] font-bold text-indigo-700">
+                  {profile.party}
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -85,8 +117,8 @@ export function ProfileBar({
     );
   }
 
-  const isKnownRegion = regions.some((r) => r.regionName === area);
-  const isKnownLeader = regions.some((r) => r.leaderName === leaderName);
+  const isKnownRegion = uniqueLocations.some((r) => r.regionName === area);
+  const isKnownLeader = leadersInArea.some((r) => r.leaderName === leaderName);
 
   return (
     <form
@@ -101,7 +133,7 @@ export function ProfileBar({
           మీ వివరాలు నమోదు చేయండి
         </h2>
         <p className="mt-1 text-xs text-slate-500">
-          Enter your name &amp; choose your location or local leader to start the voice call.
+          Enter your name &amp; choose your location and local leader to start.
         </p>
       </div>
 
@@ -136,8 +168,8 @@ export function ProfileBar({
             }}
             className="font-telugu w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-sm font-semibold text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none"
           >
-            {regions.map((r) => (
-              <option key={r.id} value={r.regionName}>
+            {uniqueLocations.map((r) => (
+              <option key={r.regionName} value={r.regionName}>
                 {r.regionName} {r.regionLocal ? `(${r.regionLocal})` : ''}
               </option>
             ))}
@@ -150,7 +182,7 @@ export function ProfileBar({
         <div>
           <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-700">
             <Award className="h-3.5 w-3.5 text-amber-500" />
-            <span>Local Leader (స్థానిక నాయకుడు)</span>
+            <span>Select Local Leader &amp; Party (నాయకుడు)</span>
           </label>
           <select
             value={isKnownLeader ? leaderName : '__custom__'}
@@ -161,9 +193,9 @@ export function ProfileBar({
             }}
             className="font-telugu w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-sm font-semibold text-slate-900 focus:border-emerald-500 focus:bg-white focus:outline-none"
           >
-            {regions.map((r) => (
+            {leadersInArea.map((r) => (
               <option key={r.id} value={r.leaderName}>
-                {r.leaderName} — {r.regionName}
+                {r.leaderName} {r.party ? `(${r.party})` : ''}
               </option>
             ))}
             {!isKnownLeader && leaderName && (

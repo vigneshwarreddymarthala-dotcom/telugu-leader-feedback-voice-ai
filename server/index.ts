@@ -199,6 +199,7 @@ app.put('/api/admin/regions', requireAdmin, async (req, res) => {
         regionLocal,
         leaderName,
         leaderLocal,
+        party: (r.party || 'YSRCP').trim(),
       });
     }
 
