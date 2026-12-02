@@ -63,37 +63,39 @@ export function Header({
           </div>
         </div>
 
-        {/* Desktop-only action buttons (mobile uses the bottom bar cleanly without duplication) */}
-        <div className="hidden items-center gap-2 sm:flex">
-          {mode === 'admin' && onCopyCitizenLink && (
+        {/* Desktop-only action buttons for Admin only (citizens need zero settings chrome) */}
+        {mode === 'admin' && (
+          <div className="hidden items-center gap-2 sm:flex">
+            {onCopyCitizenLink && (
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700"
+              >
+                {copied ? (
+                  <>
+                    <Check className="h-3.5 w-3.5" />
+                    <span>Copied!</span>
+                  </>
+                ) : (
+                  <>
+                    <Share2 className="h-3.5 w-3.5" />
+                    <span>Share Citizen Link</span>
+                  </>
+                )}
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={handleCopy}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700"
+              onClick={onOpenSettings}
+              title="Voice & Language Settings"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
             >
-              {copied ? (
-                <>
-                  <Check className="h-3.5 w-3.5" />
-                  <span>Copied!</span>
-                </>
-              ) : (
-                <>
-                  <Share2 className="h-3.5 w-3.5" />
-                  <span>Share Citizen Link</span>
-                </>
-              )}
+              <Settings className="h-4 w-4" />
             </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            title="Voice & Language Settings"
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
-          >
-            <Settings className="h-4 w-4" />
-          </button>
-        </div>
+          </div>
+        )}
       </div>
     </header>
   );

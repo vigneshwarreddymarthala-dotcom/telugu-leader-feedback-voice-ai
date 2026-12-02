@@ -4,7 +4,6 @@ import {
   ListChecks,
   Share2,
   MapPin,
-  Settings,
   Lock,
   PhoneCall,
   CheckCircle2,
@@ -588,13 +587,13 @@ export function App() {
         </div>
       </main>
 
-      {/* Citizen Mobile Bottom Bar */}
+      {/* Citizen Mobile Bottom Bar (Ring Call & My History only) */}
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:hidden">
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => setCitizenTab('call')}
-            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold transition ${
+            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-2 text-xs font-bold transition ${
               citizenTab === 'call'
                 ? 'bg-emerald-50 text-emerald-700'
                 : 'text-slate-500'
@@ -607,7 +606,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setCitizenTab('history')}
-            className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold transition ${
+            className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-2 text-xs font-bold transition ${
               citizenTab === 'history'
                 ? 'bg-slate-900 text-white'
                 : 'text-slate-500'
@@ -616,29 +615,13 @@ export function App() {
             <History className="h-5 w-5" />
             <span>My History</span>
             {myHistory.length > 0 && (
-              <span className="absolute top-1 right-6 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-500 px-1 text-[9px] font-extrabold text-white">
+              <span className="absolute top-1.5 right-10 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-500 px-1 text-[9px] font-extrabold text-white">
                 {myHistory.length}
               </span>
             )}
           </button>
-
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            className="flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold text-slate-500 active:bg-slate-100"
-          >
-            <Settings className="h-5 w-5" />
-            <span>Voice</span>
-          </button>
         </div>
       </nav>
-
-      <SettingsModal
-        open={settingsOpen}
-        settings={settings}
-        onChange={handleSettingsChange}
-        onClose={() => setSettingsOpen(false)}
-      />
     </div>
   );
 }
