@@ -32,6 +32,7 @@ export function AdminRegionsManager({
   const [newLocationName, setNewLocationName] = useState('');
   const [newLeaderName, setNewLeaderName] = useState('');
   const [newParty, setNewParty] = useState('YSRCP');
+  const [newGender, setNewGender] = useState<'male' | 'female'>('male');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -114,6 +115,7 @@ export function AdminRegionsManager({
         regionLocal: existingLocObj?.regionLocal || '',
         leaderName: newLeaderName.trim(),
         party: newParty,
+        gender: newGender,
       },
     ];
 
@@ -277,6 +279,28 @@ export function AdminRegionsManager({
                   <option value="Other">Other</option>
                 </select>
               </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                  4. Leader Gender (for natural Telugu grammar)
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['male', 'female'] as const).map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      onClick={() => setNewGender(g)}
+                      className={`rounded-xl border py-2.5 text-xs font-bold capitalize transition ${
+                        newGender === g
+                          ? 'border-slate-900 bg-slate-900 text-white'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {g === 'male' ? 'Male (ఆయన)' : 'Female (ఆమె)'}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <button
@@ -344,6 +368,9 @@ export function AdminRegionsManager({
                                   {r.party}
                                 </span>
                               )}
+                              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                                {r.gender === 'female' ? 'Female' : 'Male'}
+                              </span>
                             </div>
                             {r.leaderLocal && (
                               <div className="font-telugu mt-0.5 pl-5 text-xs text-slate-500">
@@ -374,7 +401,7 @@ export function AdminRegionsManager({
                         </div>
                       ) : (
                         <div className="space-y-2">
-                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
                             <input
                               type="text"
                               value={r.regionName}
@@ -432,6 +459,25 @@ export function AdminRegionsManager({
                               <option value="Congress">Congress</option>
                               <option value="BJP">BJP</option>
                               <option value="Other">Other</option>
+                            </select>
+                            <select
+                              value={r.gender === 'female' ? 'female' : 'male'}
+                              onChange={(e) =>
+                                setDrafts((prev) =>
+                                  prev.map((item) =>
+                                    item.id === r.id
+                                      ? {
+                                          ...item,
+                                          gender: e.target.value as 'male' | 'female',
+                                        }
+                                      : item
+                                  )
+                                )
+                              }
+                              className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold focus:border-emerald-500 focus:outline-none"
+                            >
+                              <option value="male">Male (ఆయన)</option>
+                              <option value="female">Female (ఆమె)</option>
                             </select>
                           </div>
                           <div className="flex justify-end gap-2">

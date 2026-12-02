@@ -79,10 +79,19 @@ export function AdminQuestionsEditor({
       local && activeLang === 'te-IN' && previewRegion.regionLocal
         ? previewRegion.regionLocal
         : previewRegion.regionName;
-    return text
+    let out = text
       .replace(/\{name\}/gi, local && activeLang === 'te-IN' ? 'రవి' : 'Ravi')
       .replace(/\{leader\}/gi, leader)
       .replace(/\{area\}/gi, area);
+    if (local && previewRegion.gender === 'female') {
+      out = out
+        .replace(/ఆయనకు/g, 'ఆమెకు')
+        .replace(/ఆయనను/g, 'ఆమెను')
+        .replace(/ఆయనతో/g, 'ఆమెతో')
+        .replace(/ఆయన/g, 'ఆమె')
+        .replace(/నాయకుడు/g, 'నాయకురాలు');
+    }
+    return out;
   }
 
   async function persistQuestions(

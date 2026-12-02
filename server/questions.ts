@@ -45,6 +45,7 @@ export interface RegionLeader {
   leaderName: string;
   leaderLocal?: string;
   party?: string;
+  gender?: 'male' | 'female';
 }
 
 export const PARTY_OPTIONS = [
@@ -65,6 +66,7 @@ export const DEFAULT_REGIONS: RegionLeader[] = [
     leaderName: 'S. B. Amzath Basha',
     leaderLocal: 'ఎస్.బి. అంజాద్ బాషా',
     party: 'YSRCP',
+    gender: 'male',
   },
   {
     id: 'reg-anantapur-ysrcp',
@@ -73,6 +75,7 @@ export const DEFAULT_REGIONS: RegionLeader[] = [
     leaderName: 'Anantha Venkatarami Reddy',
     leaderLocal: 'అనంత వెంకటరామిరెడ్డి',
     party: 'YSRCP',
+    gender: 'male',
   },
   {
     id: 'reg-nellore-ysrcp',
@@ -81,6 +84,7 @@ export const DEFAULT_REGIONS: RegionLeader[] = [
     leaderName: 'Md. Khaleel Ahmed',
     leaderLocal: 'మహమ్మద్ ఖలీల్ అహ్మద్',
     party: 'YSRCP',
+    gender: 'male',
   },
   {
     id: 'reg-badvel-ysrcp',
@@ -89,6 +93,7 @@ export const DEFAULT_REGIONS: RegionLeader[] = [
     leaderName: 'Dasari Sudha',
     leaderLocal: 'దాసరి సుధ',
     party: 'YSRCP',
+    gender: 'female',
   },
 ];
 
@@ -228,11 +233,43 @@ export function buildInterviewQuestions(
       ? matchedRegion.leaderName
       : cleanDisplayPart(profile.leaderName || 'your local leader', false);
 
+  const leaderGender: 'male' | 'female' =
+    matchedRegion?.gender === 'female' ? 'female' : 'male';
+
+  const applyGenderPronouns = (text: string, local: boolean) => {
+    if (local) {
+      if (leaderGender === 'female') {
+        return text
+          .replace(/ఆయనకు/g, 'ఆమెకు')
+          .replace(/ఆయనను/g, 'ఆమెను')
+          .replace(/ఆయనతో/g, 'ఆమెతో')
+          .replace(/ఆయన/g, 'ఆమె')
+          .replace(/నాయకుడు/g, 'నాయకురాలు');
+      }
+      return text
+        .replace(/ఆమెకు/g, 'ఆయనకు')
+        .replace(/ఆమెను/g, 'ఆయనను')
+        .replace(/ఆమెతో/g, 'ఆయనతో')
+        .replace(/ఆమె/g, 'ఆయన')
+        .replace(/నాయకురాలు/g, 'నాయకుడు');
+    }
+    if (leaderGender === 'female') {
+      return text
+        .replace(/\bhim\b/gi, 'her')
+        .replace(/\bhis\b/gi, 'her')
+        .replace(/\bhe\b/gi, 'she');
+    }
+    return text;
+  };
+
   const applyVars = (text: string, local: boolean) =>
-    text
-      .replace(/\{name\}/gi, local ? callerLocal : callerEn)
-      .replace(/\{leader\}/gi, local ? leaderLocal : leaderEn)
-      .replace(/\{area\}/gi, local ? areaLocal : areaEn);
+    applyGenderPronouns(
+      text
+        .replace(/\{name\}/gi, local ? callerLocal : callerEn)
+        .replace(/\{leader\}/gi, local ? leaderLocal : leaderEn)
+        .replace(/\{area\}/gi, local ? areaLocal : areaEn),
+      local
+    );
 
   const activeTemplates =
     Array.isArray(config.templates) && config.templates.length > 0

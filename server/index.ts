@@ -200,6 +200,7 @@ app.put('/api/admin/regions', requireAdmin, async (req, res) => {
         leaderName,
         leaderLocal,
         party: (r.party || 'YSRCP').trim(),
+        gender: r.gender === 'female' ? 'female' : 'male',
       });
     }
 

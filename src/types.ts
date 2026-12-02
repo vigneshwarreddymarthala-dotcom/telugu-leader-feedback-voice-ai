@@ -14,6 +14,7 @@ export interface RegionLeader {
   leaderName: string;
   leaderLocal?: string;
   party?: string;
+  gender?: 'male' | 'female';
 }
 
 export interface CallerProfile {
