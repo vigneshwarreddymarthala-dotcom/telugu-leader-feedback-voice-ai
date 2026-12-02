@@ -40,28 +40,12 @@ const FALLBACK_REGIONS: RegionLeader[] = [
     party: 'YSRCP',
   },
   {
-    id: 'reg-kadapa-congress',
-    regionName: 'Kadapa',
-    regionLocal: 'కడప',
-    leaderName: 'Y. S. Sharmila Reddy',
-    leaderLocal: 'వై.ఎస్. షర్మిల రెడ్డి',
-    party: 'Congress',
-  },
-  {
     id: 'reg-anantapur-ysrcp',
     regionName: 'Anantapur',
     regionLocal: 'అనంతపురం',
     leaderName: 'Anantha Venkatarami Reddy',
     leaderLocal: 'అనంత వెంకటరామిరెడ్డి',
     party: 'YSRCP',
-  },
-  {
-    id: 'reg-anantapur-congress',
-    regionName: 'Anantapur',
-    regionLocal: 'అనంతపురం',
-    leaderName: 'Vajrala Bhaskar Reddy',
-    leaderLocal: 'వజ్రాల భాస్కర్ రెడ్డి',
-    party: 'Congress',
   },
   {
     id: 'reg-nellore-ysrcp',
@@ -72,28 +56,12 @@ const FALLBACK_REGIONS: RegionLeader[] = [
     party: 'YSRCP',
   },
   {
-    id: 'reg-nellore-congress',
-    regionName: 'Nellore',
-    regionLocal: 'నెల్లూరు',
-    leaderName: 'Chintala Srinivasulu',
-    leaderLocal: 'చింతల శ్రీనివాసులు',
-    party: 'Congress',
-  },
-  {
     id: 'reg-badvel-ysrcp',
     regionName: 'Badvel',
     regionLocal: 'బద్వేల్',
     leaderName: 'Dasari Sudha',
     leaderLocal: 'దాసరి సుధ',
     party: 'YSRCP',
-  },
-  {
-    id: 'reg-badvel-congress',
-    regionName: 'Badvel',
-    regionLocal: 'బద్వేల్',
-    leaderName: 'Neerugattu Vijaya Jyothi',
-    leaderLocal: 'నీరుగట్టు విజయ జ్యోతి',
-    party: 'Congress',
   },
 ];
 
