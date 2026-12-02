@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { User, MapPin, Award, Edit3, Check, ChevronDown } from 'lucide-react';
 import type { CallerProfile } from '../types';
-import { DEFAULT_PROFILES } from '../data/profiles';
+import { DEFAULT_PROFILES, LOCATION_OPTIONS } from '../data/profiles';
 
 interface ProfileBarProps {
   profile: CallerProfile;
@@ -120,14 +120,44 @@ export function ProfileBar({
             </div>
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                Location / Ward (ప్రాంతం)
+                Location / District (ప్రాంతం)
               </label>
+              <select
+                value={
+                  LOCATION_OPTIONS.includes(draft.area) ? draft.area : '__custom__'
+                }
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '__custom__') return;
+                  const matchingProfile = DEFAULT_PROFILES.find(
+                    (p) => p.area === val
+                  );
+                  setDraft({
+                    ...draft,
+                    area: val,
+                    leaderName: matchingProfile
+                      ? matchingProfile.leaderName
+                      : draft.leaderName,
+                  });
+                }}
+                className="font-telugu mb-1.5 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 focus:border-emerald-500 focus:outline-none"
+              >
+                {LOCATION_OPTIONS.map((loc) => (
+                  <option key={loc} value={loc}>
+                    {loc}
+                  </option>
+                ))}
+                {!LOCATION_OPTIONS.includes(draft.area) && (
+                  <option value="__custom__">Custom Location</option>
+                )}
+              </select>
               <input
                 type="text"
                 required
+                placeholder="Or type custom location..."
                 value={draft.area}
                 onChange={(e) => setDraft({ ...draft, area: e.target.value })}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+                className="font-telugu w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
               />
             </div>
             <div>

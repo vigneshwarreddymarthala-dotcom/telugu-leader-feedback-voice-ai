@@ -18,7 +18,7 @@ import type {
   FeedbackCardRecord,
   QuestionTemplate,
 } from '../types';
-import { DEFAULT_PROFILES } from '../data/profiles';
+import { DEFAULT_PROFILES, LOCATION_OPTIONS } from '../data/profiles';
 import { FeedbackCard } from './FeedbackCard';
 import { AdminQuestionsEditor } from './AdminQuestionsEditor';
 
@@ -63,7 +63,7 @@ export function FeedbackDashboard({
   >('All');
 
   const allLocations = useMemo(() => {
-    const set = new Set<string>();
+    const set = new Set<string>(LOCATION_OPTIONS);
     for (const p of DEFAULT_PROFILES) {
       if (p.area) set.add(p.area);
     }
