@@ -180,6 +180,7 @@ export function App() {
     []
   );
   const [loadingCards, setLoadingCards] = useState(true);
+  const [refreshingCards, setRefreshingCards] = useState(false);
   const [callActive, setCallActive] = useState(false);
   const [copyToast, setCopyToast] = useState<string | null>(null);
 
@@ -317,6 +318,33 @@ export function App() {
     loadAppData();
   }, [loadAppData]);
 
+  const handleAdminRefresh = async () => {
+    if (!route.isAdminRoute) return;
+    setRefreshingCards(true);
+    try {
+      const [cardsRes, qRes] = await Promise.all([
+        fetch('/api/feedback', {
+          headers: { 'x-admin-token': route.adminToken },
+        }),
+        fetch('/api/admin/questions'),
+      ]);
+      if (cardsRes.ok) {
+        const data = await cardsRes.json();
+        setCards(Array.isArray(data.cards) ? data.cards : []);
+      }
+      if (qRes.ok) {
+        const qData = await qRes.json();
+        if (qData.language) setInterviewLanguage(qData.language);
+        if (Array.isArray(qData.templates)) setQuestionTemplates(qData.templates);
+        if (Array.isArray(qData.regions) && qData.regions.length > 0) {
+          setRegions(qData.regions);
+        }
+      }
+    } finally {
+      setRefreshingCards(false);
+    }
+  };
+
   const handleDeleteCard = async (id: string) => {
     setCards((prev) => prev.filter((c) => c.id !== id));
     try {
@@ -394,10 +422,12 @@ export function App() {
           languageLabel={languageLabel}
           onOpenSettings={() => setSettingsOpen(true)}
           onCopyCitizenLink={() => handleCopyCitizenLink()}
+          onRefresh={handleAdminRefresh}
+          refreshing={refreshingCards}
         />
 
         {copyToast && (
-          <div className="mx-auto mt-3 max-w-4xl px-4 sm:px-6">
+          <div className="mx-auto mt-3 max-w-5xl px-4 sm:px-6">
             <div className="flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span>{copyToast}</span>
@@ -405,11 +435,14 @@ export function App() {
           </div>
         )}
 
-        <main className="mx-auto max-w-4xl px-4 py-3.5 sm:px-6 sm:py-6">
+        <main className="mx-auto max-w-5xl px-4 py-3.5 sm:px-6 sm:py-6">
           <FeedbackDashboard
             cards={cards}
             loading={loadingCards}
             displayLang={settings.displayLang}
+            onDisplayLangChange={(lang) =>
+              handleSettingsChange({ ...settings, displayLang: lang })
+            }
             adminToken={route.adminToken}
             interviewLanguage={interviewLanguage}
             supportedLanguages={supportedLanguages}
