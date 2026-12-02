@@ -57,7 +57,7 @@ export function FeedbackDashboard({
 }: FeedbackDashboardProps) {
   const [selectedLocation, setSelectedLocation] = useState<string>('ALL');
   const [selectedLeader, setSelectedLeader] = useState<string>('ALL');
-  const [showFilters, setShowFilters] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
   const [search, setSearch] = useState('');
   const [sentimentFilter, setSentimentFilter] = useState<
     'All' | 'Positive' | 'Neutral' | 'Negative'
@@ -149,43 +149,45 @@ export function FeedbackDashboard({
   }, [filteredCards]);
 
   return (
-    <div className="space-y-4">
-      {/* Desktop-only segmented switch (mobile uses fixed bottom bar to save vertical space!) */}
-      <div className="hidden grid-cols-3 gap-1.5 rounded-2xl bg-slate-200/70 p-1 sm:grid">
+    <div className="space-y-3.5">
+      {/* Top Admin Section Buttons — Always Visible on Mobile & Desktop */}
+      <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-slate-200/80 p-1">
         <button
           type="button"
           onClick={() => onAdminSubTabChange('feedback')}
-          className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-bold transition ${
+          className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold transition sm:text-sm ${
             adminSubTab === 'feedback'
-              ? 'bg-white text-slate-900 shadow-xs'
+              ? 'bg-slate-900 text-white shadow-xs'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <LayoutGrid className="h-4 w-4" />
+          <LayoutGrid className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
           <span>Feedback ({cards.length})</span>
         </button>
+
         <button
           type="button"
           onClick={() => onAdminSubTabChange('locations')}
-          className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-bold transition ${
+          className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold transition sm:text-sm ${
             adminSubTab === 'locations'
-              ? 'bg-white text-slate-900 shadow-xs'
+              ? 'bg-slate-900 text-white shadow-xs'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <MapPin className="h-4 w-4" />
-          <span>Locations &amp; Leaders ({regions.length})</span>
+          <MapPin className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+          <span>Locations ({regions.length})</span>
         </button>
+
         <button
           type="button"
           onClick={() => onAdminSubTabChange('questions')}
-          className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-bold transition ${
+          className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold transition sm:text-sm ${
             adminSubTab === 'questions'
-              ? 'bg-white text-slate-900 shadow-xs'
+              ? 'bg-slate-900 text-white shadow-xs'
               : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <ListChecks className="h-4 w-4" />
+          <ListChecks className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
           <span>Questions ({questionTemplates.length})</span>
         </button>
       </div>
@@ -208,73 +210,15 @@ export function FeedbackDashboard({
         />
       ) : (
         <>
-          {/* Compact Single-Card Admin Filter Bar (First Feedback Card visible right below on mobile!) */}
-          <section className="rounded-2xl border border-slate-200/90 bg-slate-900 p-3.5 text-white shadow-sm sm:p-4">
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                  <MapPin className="h-3 w-3" />
-                  Location
-                </label>
-                <select
-                  value={selectedLocation}
-                  onChange={(e) => {
-                    setSelectedLocation(e.target.value);
-                    setSelectedLeader('ALL');
-                  }}
-                  className="font-telugu w-full rounded-xl border border-white/15 bg-white/10 px-2.5 py-2 text-xs font-semibold text-white focus:border-emerald-400 focus:outline-none sm:text-sm"
-                >
-                  <option value="ALL" className="text-slate-900">
-                    All Locations ({allLocations.length})
-                  </option>
-                  {allLocations.map((loc) => (
-                    <option key={loc} value={loc} className="text-slate-900">
-                      {loc}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="mb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                  <Award className="h-3 w-3" />
-                  Local Leader
-                </label>
-                <select
-                  value={selectedLeader}
-                  onChange={(e) => setSelectedLeader(e.target.value)}
-                  className="font-telugu w-full rounded-xl border border-white/15 bg-white/10 px-2.5 py-2 text-xs font-semibold text-white focus:border-emerald-400 focus:outline-none sm:text-sm"
-                >
-                  <option value="ALL" className="text-slate-900">
-                    All Leaders ({leaderOptions.length})
-                  </option>
-                  {leaderOptions.map((l) => (
-                    <option key={l.name} value={l.name} className="text-slate-900">
-                      {l.name} ({l.count})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Compact KPI Strip + Search Toggle */}
-            <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-2.5 text-xs">
-              <div className="flex items-center gap-3">
-                <span>
-                  <strong className="text-white">{stats.total}</strong>{' '}
-                  <span className="text-slate-400">People</span>
+          {/* Button-Driven Location & Leader Filter Card */}
+          <section className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-2xs sm:p-4">
+            {/* Location Buttons */}
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <MapPin className="h-3 w-3 text-emerald-600" />
+                  Select Location
                 </span>
-                <span>
-                  <strong className="text-emerald-400">{stats.supportivePct}%</strong>{' '}
-                  <span className="text-slate-400">Support</span>
-                </span>
-                <span>
-                  <strong className="text-sky-400">{stats.goodPerfPct}%</strong>{' '}
-                  <span className="text-slate-400">Good</span>
-                </span>
-              </div>
-
-              <div className="flex items-center gap-1.5">
                 {(selectedLocation !== 'ALL' || selectedLeader !== 'ALL') && (
                   <button
                     type="button"
@@ -282,29 +226,116 @@ export function FeedbackDashboard({
                       setSelectedLocation('ALL');
                       setSelectedLeader('ALL');
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2 py-1 text-[11px] font-semibold text-white"
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-600"
                   >
                     <X className="h-3 w-3" />
                     Reset
                   </button>
                 )}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setShowFilters((prev) => !prev)}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
-                    showFilters || search || sentimentFilter !== 'All'
-                      ? 'bg-emerald-500 text-white'
-                      : 'bg-white/10 text-slate-200'
+                  onClick={() => {
+                    setSelectedLocation('ALL');
+                    setSelectedLeader('ALL');
+                  }}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                    selectedLocation === 'ALL'
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                   }`}
                 >
-                  <SlidersHorizontal className="h-3 w-3" />
-                  <span>Filter</span>
+                  All
                 </button>
+                {allLocations.map((loc) => (
+                  <button
+                    key={loc}
+                    type="button"
+                    onClick={() => {
+                      setSelectedLocation(loc);
+                      setSelectedLeader('ALL');
+                    }}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                      selectedLocation === loc
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {loc}
+                  </button>
+                ))}
               </div>
             </div>
 
-            {showFilters && (
-              <div className="mt-2.5 space-y-2 border-t border-white/10 pt-2.5">
+            {/* Local Leader Buttons */}
+            <div className="border-t border-slate-100 pt-2.5">
+              <span className="mb-1.5 inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <Award className="h-3 w-3 text-amber-500" />
+                Select Leader
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedLeader('ALL')}
+                  className={`rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
+                    selectedLeader === 'ALL'
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  All Leaders
+                </button>
+                {leaderOptions.map((l) => (
+                  <button
+                    key={l.name}
+                    type="button"
+                    onClick={() => setSelectedLeader(l.name)}
+                    className={`rounded-xl px-2.5 py-1.5 text-xs font-bold transition ${
+                      selectedLeader === l.name
+                        ? 'bg-indigo-600 text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {l.name} ({l.count})
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Compact KPI Strip + Search Button */}
+            <div className="flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs">
+              <div className="flex items-center gap-3">
+                <span>
+                  <strong className="text-slate-900">{stats.total}</strong>{' '}
+                  <span className="text-slate-500">People</span>
+                </span>
+                <span>
+                  <strong className="text-emerald-600">{stats.supportivePct}%</strong>{' '}
+                  <span className="text-slate-500">Support</span>
+                </span>
+                <span>
+                  <strong className="text-sky-600">{stats.goodPerfPct}%</strong>{' '}
+                  <span className="text-slate-500">Good</span>
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowSearch((prev) => !prev)}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                  showSearch || search || sentimentFilter !== 'All'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-slate-100 text-slate-700'
+                }`}
+              >
+                <SlidersHorizontal className="h-3 w-3" />
+                <span>Search</span>
+              </button>
+            </div>
+
+            {showSearch && (
+              <div className="space-y-2 border-t border-slate-100 pt-2.5">
                 <div className="relative">
                   <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
                   <input
@@ -312,7 +343,7 @@ export function FeedbackDashboard({
                     placeholder="Search citizen name or summary..."
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    className="w-full rounded-xl border border-white/15 bg-white/10 py-2 pr-3 pl-8 text-xs text-white placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-8 text-xs text-slate-800 focus:border-emerald-500 focus:bg-white focus:outline-none"
                   />
                 </div>
                 <div className="grid grid-cols-4 gap-1">
@@ -322,10 +353,10 @@ export function FeedbackDashboard({
                         key={item}
                         type="button"
                         onClick={() => setSentimentFilter(item)}
-                        className={`rounded-lg py-1.5 text-[11px] font-semibold transition ${
+                        className={`rounded-lg py-1.5 text-[11px] font-bold transition ${
                           sentimentFilter === item
-                            ? 'bg-white text-slate-900'
-                            : 'bg-white/10 text-slate-300'
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-slate-100 text-slate-600'
                         }`}
                       >
                         {item}
@@ -337,14 +368,8 @@ export function FeedbackDashboard({
             )}
           </section>
 
-          {/* List of People Who Gave Feedback */}
+          {/* Citizen Feedback Cards */}
           <div>
-            <h3 className="font-telugu mb-2.5 text-xs font-bold uppercase tracking-wider text-slate-500">
-              {selectedLeader === 'ALL'
-                ? `Citizen Feedback List (${filteredCards.length})`
-                : `People Who Gave Feedback for ${selectedLeader} (${filteredCards.length})`}
-            </h3>
-
             {loading ? (
               <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
                 Loading feedback cards...
@@ -355,11 +380,10 @@ export function FeedbackDashboard({
                   <Inbox className="h-5 w-5" />
                 </div>
                 <h3 className="mt-3 text-sm font-bold text-slate-900">
-                  No Feedback Yet for This Selection
+                  No Feedback Yet
                 </h3>
                 <p className="mt-1 max-w-xs text-xs text-slate-500">
-                  Share the Citizen link so people in this location can record their
-                  voice feedback.
+                  Share the Citizen link so people can record their voice feedback.
                 </p>
                 <button
                   type="button"
