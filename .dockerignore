@@ -1,7 +1,7 @@
 node_modules
-dist
-dist-server
-data
+/dist
+/dist-server
+/data
 .git
 .env
 .env.local
