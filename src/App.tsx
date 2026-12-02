@@ -3,6 +3,7 @@ import {
   ShieldCheck,
   ListChecks,
   Share2,
+  MapPin,
   Settings,
   Lock,
   PhoneCall,
@@ -146,9 +147,9 @@ export function App() {
   const [adminAuthorized, setAdminAuthorized] = useState<boolean | null>(
     route.isAdminRoute ? null : false
   );
-  const [adminSubTab, setAdminSubTab] = useState<'feedback' | 'questions'>(
-    'feedback'
-  );
+  const [adminSubTab, setAdminSubTab] = useState<
+    'feedback' | 'locations' | 'questions'
+  >('feedback');
   const [citizenTab, setCitizenTab] = useState<'call' | 'history'>('call');
   const [myHistory, setMyHistory] =
     useState<FeedbackCardRecord[]>(loadCitizenHistory);
@@ -217,14 +218,33 @@ export function App() {
           setSupportedLanguages(qData.supportedLanguages);
         }
         if (Array.isArray(qData.regions) && qData.regions.length > 0) {
-          setRegions(qData.regions);
-          // Sync leader name if area matches a region and no leader set
+          const liveRegions = qData.regions as RegionLeader[];
+          setRegions(liveRegions);
+          // Sync leader name, and auto-replace any deleted old region from localStorage
           setProfile((prev) => {
-            const matched = (qData.regions as RegionLeader[]).find(
-              (r) => r.regionName.toLowerCase() === prev.area.toLowerCase()
+            const matched = liveRegions.find(
+              (r) =>
+                r.regionName.toLowerCase() === prev.area.toLowerCase() ||
+                r.leaderName.toLowerCase() === prev.leaderName.toLowerCase()
             );
-            if (matched && !route.initialLeader) {
-              return { ...prev, area: matched.regionName, leaderName: matched.leaderName };
+            if (matched) {
+              if (!route.initialLeader) {
+                return {
+                  ...prev,
+                  area: matched.regionName,
+                  leaderName: matched.leaderName,
+                  party: matched.party,
+                };
+              }
+              return prev;
+            }
+            if (!route.initialArea && !route.initialLeader) {
+              return {
+                ...prev,
+                area: liveRegions[0].regionName,
+                leaderName: liveRegions[0].leaderName,
+                party: liveRegions[0].party,
+              };
             }
             return prev;
           });
@@ -374,7 +394,7 @@ export function App() {
           />
         </main>
 
-        {/* Admin Mobile Bottom Bar */}
+        {/* Admin Mobile Bottom Bar (Feedback, Locations, Questions, Share) */}
         <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:hidden">
           <div className="grid grid-cols-4 gap-1">
             <button
@@ -397,6 +417,19 @@ export function App() {
 
             <button
               type="button"
+              onClick={() => setAdminSubTab('locations')}
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold transition ${
+                adminSubTab === 'locations'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-500'
+              }`}
+            >
+              <MapPin className="h-5 w-5" />
+              <span>Locations</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setAdminSubTab('questions')}
               className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold transition ${
                 adminSubTab === 'questions'
@@ -414,16 +447,7 @@ export function App() {
               className="flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold text-emerald-700 active:bg-emerald-50"
             >
               <Share2 className="h-5 w-5" />
-              <span>Share Link</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              className="flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold text-slate-500 active:bg-slate-100"
-            >
-              <Settings className="h-5 w-5" />
-              <span>Voice</span>
+              <span>Share</span>
             </button>
           </div>
         </nav>

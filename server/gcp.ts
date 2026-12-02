@@ -261,6 +261,95 @@ export async function translateText(
   }
 }
 
+async function runSttRecognize(
+  token: string,
+  audioBase64: string,
+  baseMime: string,
+  primaryLang: string,
+  altLangs: string[]
+): Promise<string | null> {
+  let config: Record<string, unknown> = {
+    languageCode: primaryLang,
+    alternativeLanguageCodes: altLangs,
+    enableAutomaticPunctuation: true,
+    speechContexts: [
+      {
+        phrases: [
+          'YSRCP',
+          'Kadapa',
+          'Anantapur',
+          'Nellore',
+          'Badvel',
+          'Amzath Basha',
+          'Anantha Venkatarami Reddy',
+          'Khaleel Ahmed',
+          'Dasari Sudha',
+          'support',
+          'supportive',
+          'performance',
+          'good',
+          'very good',
+          'not good',
+          'roads',
+          'water',
+          'drainage',
+          'MLA',
+          'leader',
+          'బాగుంది',
+          'మద్దతు',
+          'పనితీరు',
+        ],
+        boost: 8,
+      },
+    ],
+  };
+
+  if (baseMime === 'audio/webm') {
+    config = { ...config, encoding: 'WEBM_OPUS', sampleRateHertz: 48000 };
+  } else if (baseMime === 'audio/ogg') {
+    config = { ...config, encoding: 'OGG_OPUS', sampleRateHertz: 48000 };
+  } else if (baseMime === 'audio/mpeg' || baseMime === 'audio/mp3') {
+    config = { ...config, encoding: 'MP3', sampleRateHertz: 24000 };
+  } else if (baseMime === 'audio/wav') {
+    config = { ...config, encoding: 'LINEAR16', sampleRateHertz: 16000 };
+  } else {
+    config = { ...config, encoding: 'ENCODING_UNSPECIFIED' };
+  }
+
+  const res = await fetch(
+    'https://speech.googleapis.com/v1p1beta1/speech:recognize',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'x-goog-user-project': PROJECT_ID,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        config,
+        audio: { content: audioBase64 },
+      }),
+    }
+  );
+
+  if (!res.ok) {
+    const errTxt = await res.text();
+    console.warn(`Cloud STT (${primaryLang}) failed:`, res.status, errTxt.slice(0, 260));
+    return null;
+  }
+
+  const data = (await res.json()) as {
+    results?: Array<{ alternatives?: Array<{ transcript?: string }> }>;
+  };
+
+  const transcript = (data.results || [])
+    .map((r) => r.alternatives?.[0]?.transcript || '')
+    .join(' ')
+    .trim();
+
+  return transcript || null;
+}
+
 async function transcribeWithCloudSTT(
   audioBase64: string,
   mimeType: string,
@@ -270,56 +359,25 @@ async function transcribeWithCloudSTT(
     const token = await getAccessToken();
     const baseMime = normalizeAudioMimeType(mimeType);
 
-    let config: Record<string, unknown> = {
+    // Primary mixed Telugu + English recognition
+    const primary = await runSttRecognize(
+      token,
+      audioBase64,
+      baseMime,
       languageCode,
-      alternativeLanguageCodes: languageCode === 'en-IN' ? ['te-IN'] : ['en-IN'],
-      enableAutomaticPunctuation: true,
-    };
-
-    if (baseMime === 'audio/webm') {
-      config = { ...config, encoding: 'WEBM_OPUS', sampleRateHertz: 48000 };
-    } else if (baseMime === 'audio/ogg') {
-      config = { ...config, encoding: 'OGG_OPUS', sampleRateHertz: 48000 };
-    } else if (baseMime === 'audio/mpeg' || baseMime === 'audio/mp3') {
-      config = { ...config, encoding: 'MP3', sampleRateHertz: 24000 };
-    } else if (baseMime === 'audio/wav') {
-      config = { ...config, encoding: 'LINEAR16', sampleRateHertz: 16000 };
-    } else {
-      config = { ...config, encoding: 'ENCODING_UNSPECIFIED' };
-    }
-
-    const res = await fetch(
-      'https://speech.googleapis.com/v1p1beta1/speech:recognize',
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'x-goog-user-project': PROJECT_ID,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          config,
-          audio: { content: audioBase64 },
-        }),
-      }
+      languageCode === 'en-IN' ? ['te-IN'] : ['en-IN', 'en-US']
     );
+    if (primary) return primary;
 
-    if (!res.ok) {
-      const errTxt = await res.text();
-      console.warn('Cloud STT failed:', res.status, errTxt.slice(0, 300));
-      return null;
-    }
-
-    const data = (await res.json()) as {
-      results?: Array<{ alternatives?: Array<{ transcript?: string }> }>;
-    };
-
-    const transcript = (data.results || [])
-      .map((r) => r.alternatives?.[0]?.transcript || '')
-      .join(' ')
-      .trim();
-
-    return transcript || null;
+    // Fallback to the companion language if citizen answered purely in the other language
+    const fallbackLang = languageCode === 'en-IN' ? 'te-IN' : 'en-IN';
+    return await runSttRecognize(
+      token,
+      audioBase64,
+      baseMime,
+      fallbackLang,
+      [languageCode]
+    );
   } catch (err) {
     console.warn('Cloud STT error:', err);
     return null;

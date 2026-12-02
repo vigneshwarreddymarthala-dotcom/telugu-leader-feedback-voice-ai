@@ -23,9 +23,6 @@ import type {
 const FALLBACK_LANGUAGES: LanguageOption[] = [
   { code: 'te-IN', shortCode: 'te', nameNative: 'తెలుగు', nameEnglish: 'Telugu' },
   { code: 'en-IN', shortCode: 'en', nameNative: 'English', nameEnglish: 'English' },
-  { code: 'hi-IN', shortCode: 'hi', nameNative: 'हिन्दी', nameEnglish: 'Hindi' },
-  { code: 'ta-IN', shortCode: 'ta', nameNative: 'தமிழ்', nameEnglish: 'Tamil' },
-  { code: 'kn-IN', shortCode: 'kn', nameNative: 'ಕನ್ನಡ', nameEnglish: 'Kannada' },
 ];
 
 interface AdminQuestionsEditorProps {
@@ -70,7 +67,7 @@ export function AdminQuestionsEditor({
 
   const selectedLangObj = langs.find((l) => l.code === activeLang) || langs[0];
   const previewRegion =
-    regionDrafts.find((r) => r.id === previewRegionId) || regionDrafts[0];
+    regions.find((r) => r.id === previewRegionId) || regions[0];
 
   function formatPreview(text: string, local: boolean): string {
     if (!previewRegion) return text;
@@ -324,7 +321,7 @@ export function AdminQuestionsEditor({
             onChange={(e) => setPreviewRegionId(e.target.value)}
             className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900 focus:outline-none"
           >
-            {regionDrafts.map((r) => (
+            {regions.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.regionName} → {r.leaderName} {r.party ? `(${r.party})` : ''}
               </option>
@@ -345,24 +342,12 @@ export function AdminQuestionsEditor({
           <button
             type="button"
             disabled={saving}
-            onClick={() => setShowRegionsPanel((prev) => !prev)}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
-              showRegionsPanel
-                ? 'border-slate-900 bg-slate-900 text-white'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <MapPin className="h-3.5 w-3.5" />
-            <span>Regions ({regionDrafts.length})</span>
-          </button>
-          <button
-            type="button"
-            disabled={saving}
             onClick={handleResetDefaults}
             title="Reset default questions"
-            className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white p-2.5 text-slate-600 hover:bg-slate-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
           >
-            <RotateCcw className="h-4 w-4" />
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Reset</span>
           </button>
         </div>
 

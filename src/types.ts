@@ -1,13 +1,8 @@
-export type InterviewLanguageCode =
-  | 'te-IN'
-  | 'en-IN'
-  | 'hi-IN'
-  | 'ta-IN'
-  | 'kn-IN';
+export type InterviewLanguageCode = 'te-IN' | 'en-IN';
 
 export interface LanguageOption {
   code: InterviewLanguageCode;
-  shortCode: 'te' | 'en' | 'hi' | 'ta' | 'kn';
+  shortCode: 'te' | 'en';
   nameNative: string;
   nameEnglish: string;
 }

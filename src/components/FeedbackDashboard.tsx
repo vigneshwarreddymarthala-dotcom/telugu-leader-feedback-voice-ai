@@ -20,6 +20,7 @@ import type {
 } from '../types';
 import { FeedbackCard } from './FeedbackCard';
 import { AdminQuestionsEditor } from './AdminQuestionsEditor';
+import { AdminRegionsManager } from './AdminRegionsManager';
 
 interface FeedbackDashboardProps {
   cards: FeedbackCardRecord[];
@@ -29,8 +30,8 @@ interface FeedbackDashboardProps {
   interviewLanguage: InterviewLanguageCode;
   supportedLanguages: LanguageOption[];
   regions: RegionLeader[];
-  adminSubTab: 'feedback' | 'questions';
-  onAdminSubTabChange: (sub: 'feedback' | 'questions') => void;
+  adminSubTab: 'feedback' | 'locations' | 'questions';
+  onAdminSubTabChange: (sub: 'feedback' | 'locations' | 'questions') => void;
   questionTemplates: QuestionTemplate[];
   onConfigSaved: (language: InterviewLanguageCode, templates: QuestionTemplate[]) => void;
   onRegionsSaved: (regions: RegionLeader[]) => void;
@@ -150,7 +151,7 @@ export function FeedbackDashboard({
   return (
     <div className="space-y-4">
       {/* Desktop-only segmented switch (mobile uses fixed bottom bar to save vertical space!) */}
-      <div className="hidden grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/70 p-1 sm:grid">
+      <div className="hidden grid-cols-3 gap-1.5 rounded-2xl bg-slate-200/70 p-1 sm:grid">
         <button
           type="button"
           onClick={() => onAdminSubTabChange('feedback')}
@@ -161,7 +162,19 @@ export function FeedbackDashboard({
           }`}
         >
           <LayoutGrid className="h-4 w-4" />
-          <span>Citizen Feedback ({cards.length})</span>
+          <span>Feedback ({cards.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onAdminSubTabChange('locations')}
+          className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-bold transition ${
+            adminSubTab === 'locations'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <MapPin className="h-4 w-4" />
+          <span>Locations &amp; Leaders ({regions.length})</span>
         </button>
         <button
           type="button"
@@ -173,11 +186,17 @@ export function FeedbackDashboard({
           }`}
         >
           <ListChecks className="h-4 w-4" />
-          <span>Questions &amp; Language ({questionTemplates.length})</span>
+          <span>Questions ({questionTemplates.length})</span>
         </button>
       </div>
 
-      {adminSubTab === 'questions' ? (
+      {adminSubTab === 'locations' ? (
+        <AdminRegionsManager
+          regions={regions}
+          adminToken={adminToken}
+          onRegionsSaved={onRegionsSaved}
+        />
+      ) : adminSubTab === 'questions' ? (
         <AdminQuestionsEditor
           language={interviewLanguage}
           supportedLanguages={supportedLanguages}

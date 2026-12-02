@@ -1,13 +1,8 @@
-export type InterviewLanguageCode =
-  | 'te-IN'
-  | 'en-IN'
-  | 'hi-IN'
-  | 'ta-IN'
-  | 'kn-IN';
+export type InterviewLanguageCode = 'te-IN' | 'en-IN';
 
 export interface LanguageOption {
   code: InterviewLanguageCode;
-  shortCode: 'te' | 'en' | 'hi' | 'ta' | 'kn';
+  shortCode: 'te' | 'en';
   nameNative: string;
   nameEnglish: string;
   closingLocal: string;
@@ -32,36 +27,6 @@ export const SUPPORTED_LANGUAGES: LanguageOption[] = [
     nameEnglish: 'English',
     closingLocal:
       'Thank you very much for sharing your valuable feedback! Your feedback card is being prepared now.',
-    closingEnglish:
-      'Thank you very much for sharing your valuable feedback! Your feedback card is being prepared now.',
-  },
-  {
-    code: 'hi-IN',
-    shortCode: 'hi',
-    nameNative: 'हिन्दी',
-    nameEnglish: 'Hindi',
-    closingLocal:
-      'अपनी महत्वपूर्ण राय साझा करने के लिए धन्यवाद! आपका फीडबैक कार्ड तैयार किया जा रहा है।',
-    closingEnglish:
-      'Thank you very much for sharing your valuable feedback! Your feedback card is being prepared now.',
-  },
-  {
-    code: 'ta-IN',
-    shortCode: 'ta',
-    nameNative: 'தமிழ்',
-    nameEnglish: 'Tamil',
-    closingLocal:
-      'உங்கள் மதிப்புமிக்க கருத்தை பகிர்ந்தமைக்கு நன்றி! உங்கள் பின்னூட்ட அட்டை தயாராகி வருகிறது.',
-    closingEnglish:
-      'Thank you very much for sharing your valuable feedback! Your feedback card is being prepared now.',
-  },
-  {
-    code: 'kn-IN',
-    shortCode: 'kn',
-    nameNative: 'ಕನ್ನಡ',
-    nameEnglish: 'Kannada',
-    closingLocal:
-      'ನಿಮ್ಮ ಅಮೂಲ್ಯ ಅಭಿಪ್ರಾಯ ಹಂಚಿಕೊಂಡಿದ್ದಕ್ಕಾಗಿ ಧನ್ಯವಾದಗಳು! ನಿಮ್ಮ ಫೀಡ್‌ಬ್ಯಾಕ್ ಕಾರ್ಡ್ ಸಿದ್ಧವಾಗುತ್ತಿದೆ.',
     closingEnglish:
       'Thank you very much for sharing your valuable feedback! Your feedback card is being prepared now.',
   },
