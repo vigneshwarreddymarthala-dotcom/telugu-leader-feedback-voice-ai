@@ -8,6 +8,8 @@ import {
   PhoneCall,
   CheckCircle2,
   ShieldCheck,
+  Search,
+  X,
 } from 'lucide-react';
 import type { CallerProfile, RegionLeader } from '../types';
 
@@ -42,9 +44,30 @@ export function ProfileBar({
   }, [regions]);
 
   const [name, setName] = useState(profile.name);
+  const [locationQuery, setLocationQuery] = useState('');
   const [area, setArea] = useState(
     profile.area || uniqueLocations[0]?.regionName || ''
   );
+
+  const filteredLocations = useMemo(() => {
+    const q = locationQuery.trim().toLowerCase();
+    if (!q) return uniqueLocations;
+    return uniqueLocations.filter((loc) => {
+      if (
+        loc.regionName.toLowerCase().includes(q) ||
+        loc.regionLocal.toLowerCase().includes(q)
+      ) {
+        return true;
+      }
+      // Also match if citizen types their leader's name
+      return regions.some(
+        (r) =>
+          r.regionName === loc.regionName &&
+          (r.leaderName.toLowerCase().includes(q) ||
+            (r.leaderLocal || '').toLowerCase().includes(q))
+      );
+    });
+  }, [uniqueLocations, regions, locationQuery]);
 
   const leadersInArea = useMemo(() => {
     const list = regions.filter((r) => r.regionName === area);
@@ -173,40 +196,72 @@ export function ProfileBar({
           />
         </div>
 
-        {/* 2. 1-Tap Location Pills */}
+        {/* 2. Search-or-Select Location Pills */}
         <div>
-          <label className="mb-2 flex items-center gap-1.5 text-xs font-bold text-slate-700">
+          <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-slate-700">
             <MapPin className="h-3.5 w-3.5 text-emerald-600" />
-            <span>Select Your Location · ప్రాంతం ఎంచుకోండి</span>
+            <span>Select or Search Location · ప్రాంతం ఎంచుకోండి</span>
           </label>
-          <div className="flex flex-wrap gap-2">
-            {uniqueLocations.map((loc) => {
-              const active = area === loc.regionName;
-              return (
-                <button
-                  key={loc.regionName}
-                  type="button"
-                  onClick={() => handleSelectRegion(loc.regionName)}
-                  className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-all active:scale-95 ${
-                    active
-                      ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/25'
-                      : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <span>{loc.regionName}</span>
-                  {loc.regionLocal && (
-                    <span
-                      className={`font-telugu ml-1 text-[11px] font-medium ${
-                        active ? 'text-emerald-100' : 'text-slate-500'
-                      }`}
-                    >
-                      ({loc.regionLocal})
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+
+          {/* Type to find location or leader */}
+          <div className="relative mb-2.5">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Type location or leader name (e.g., Kadapa, Badvel)..."
+              value={locationQuery}
+              onChange={(e) => setLocationQuery(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-9 pl-9 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:outline-none sm:text-sm"
+            />
+            {locationQuery && (
+              <button
+                type="button"
+                onClick={() => setLocationQuery('')}
+                aria-label="Clear search"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
+
+          {filteredLocations.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-3 text-center text-xs text-slate-500">
+              No location matching “{locationQuery}”. Try another name.
+            </div>
+          ) : (
+            <div className="flex max-h-36 flex-wrap gap-2 overflow-y-auto pr-0.5">
+              {filteredLocations.map((loc) => {
+                const active = area === loc.regionName;
+                return (
+                  <button
+                    key={loc.regionName}
+                    type="button"
+                    onClick={() => {
+                      handleSelectRegion(loc.regionName);
+                      setLocationQuery('');
+                    }}
+                    className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-all active:scale-95 ${
+                      active
+                        ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/25'
+                        : 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span>{loc.regionName}</span>
+                    {loc.regionLocal && (
+                      <span
+                        className={`font-telugu ml-1 text-[11px] font-medium ${
+                          active ? 'text-emerald-100' : 'text-slate-500'
+                        }`}
+                      >
+                        ({loc.regionLocal})
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* 3. Auto-Matched Local Leader Display (or 1-tap switcher if multiple in same location) */}
