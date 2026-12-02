@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { User, MapPin, Phone, Award, Edit3, Check, ChevronDown } from 'lucide-react';
+import { User, MapPin, Award, Edit3, Check, ChevronDown } from 'lucide-react';
 import type { CallerProfile } from '../types';
 import { DEFAULT_PROFILES } from '../data/profiles';
 
@@ -14,7 +14,7 @@ export function ProfileBar({
   onChangeProfile,
   disabled = false,
 }: ProfileBarProps) {
-  const [editing, setEditing] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState<CallerProfile>(profile);
 
   const handleSelectPreset = (id: string) => {
@@ -22,7 +22,6 @@ export function ProfileBar({
     if (found) {
       onChangeProfile(found);
       setDraft(found);
-      setEditing(false);
     }
   };
 
@@ -32,149 +31,141 @@ export function ProfileBar({
       ...draft,
       id: draft.id || `custom-${Date.now()}`,
     });
-    setEditing(false);
+    setExpanded(false);
   };
 
   return (
-    <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-indigo-50 font-bold text-indigo-700 ring-1 ring-indigo-200/70">
+    <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs sm:p-4">
+      <div className="flex items-center justify-between gap-2.5">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200/70">
             <User className="h-5 w-5" />
           </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Active Caller Profile
-              </span>
-              <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 ring-1 ring-amber-200/70">
-                AI will also confirm on call
-              </span>
-            </div>
-            <h2 className="font-telugu text-sm font-bold text-slate-900 sm:text-base">
+          <div className="min-w-0">
+            <h2 className="font-telugu truncate text-sm font-bold text-slate-900">
               {profile.name}
             </h2>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500">
+              <span className="font-telugu inline-flex items-center gap-1 truncate">
+                <MapPin className="h-3 w-3 shrink-0 text-slate-400" />
+                {profile.area}
+              </span>
+              <span className="font-telugu inline-flex items-center gap-1 truncate text-emerald-700">
+                <Award className="h-3 w-3 shrink-0 text-emerald-600" />
+                <strong className="font-semibold">{profile.leaderName}</strong>
+              </span>
+            </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="relative">
-            <select
-              disabled={disabled}
-              value={
-                DEFAULT_PROFILES.some((p) => p.id === profile.id)
-                  ? profile.id
-                  : 'custom'
-              }
-              onChange={(e) => handleSelectPreset(e.target.value)}
-              className="appearance-none rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-8 pl-3 text-xs font-medium text-slate-700 transition hover:bg-slate-100 focus:border-emerald-500 focus:outline-none disabled:opacity-50"
-            >
-              {DEFAULT_PROFILES.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-              {!DEFAULT_PROFILES.some((p) => p.id === profile.id) && (
-                <option value="custom">Custom Profile</option>
-              )}
-            </select>
-            <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-          </div>
-
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => {
-              setDraft(profile);
-              setEditing((prev) => !prev);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
-          >
-            <Edit3 className="h-3.5 w-3.5" />
-            <span>{editing ? 'Close' : 'Edit'}</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => {
+            setDraft(profile);
+            setExpanded((prev) => !prev);
+          }}
+          className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition active:scale-95 hover:bg-slate-100 disabled:opacity-50"
+        >
+          <Edit3 className="h-3.5 w-3.5" />
+          <span>{expanded ? 'Close' : 'Change'}</span>
+        </button>
       </div>
 
-      {!editing ? (
-        <div className="mt-3 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600 sm:grid-cols-3">
-          <div className="flex items-center gap-1.5">
-            <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-            <span className="font-telugu truncate">{profile.area}</span>
+      {expanded && (
+        <div className="mt-3.5 space-y-3 border-t border-slate-100 pt-3.5">
+          <div>
+            <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Quick Switch Sample Citizen Profile
+            </label>
+            <div className="relative">
+              <select
+                disabled={disabled}
+                value={
+                  DEFAULT_PROFILES.some((p) => p.id === profile.id)
+                    ? profile.id
+                    : 'custom'
+                }
+                onChange={(e) => handleSelectPreset(e.target.value)}
+                className="font-telugu w-full appearance-none rounded-xl border border-slate-200 bg-slate-50 py-2.5 pr-9 pl-3 text-xs font-semibold text-slate-800 focus:border-emerald-500 focus:outline-none"
+              >
+                {DEFAULT_PROFILES.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} — {p.area}
+                  </option>
+                ))}
+                {!DEFAULT_PROFILES.some((p) => p.id === profile.id) && (
+                  <option value="custom">Custom Profile</option>
+                )}
+              </select>
+              <ChevronDown className="pointer-events-none absolute top-1/2 right-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            </div>
           </div>
-          <div className="flex items-center gap-1.5">
-            <Phone className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-            <span>{profile.phone}</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <Award className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
-            <span className="font-telugu truncate">
-              Leader: <strong className="text-slate-800">{profile.leaderName}</strong>
-            </span>
-          </div>
+
+          <form
+            onSubmit={handleSave}
+            className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+          >
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                Your Name (పేరు)
+              </label>
+              <input
+                type="text"
+                required
+                value={draft.name}
+                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                Location / Ward (ప్రాంతం)
+              </label>
+              <input
+                type="text"
+                required
+                value={draft.area}
+                onChange={(e) => setDraft({ ...draft, area: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                Phone Number
+              </label>
+              <input
+                type="text"
+                value={draft.phone}
+                onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                Local Leader Name (స్థానిక నాయకుడు)
+              </label>
+              <input
+                type="text"
+                required
+                value={draft.leaderName}
+                onChange={(e) =>
+                  setDraft({ ...draft, leaderName: e.target.value })
+                }
+                className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-emerald-500 focus:outline-none"
+              />
+            </div>
+            <div className="flex justify-end sm:col-span-2">
+              <button
+                type="submit"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-emerald-700 sm:w-auto"
+              >
+                <Check className="h-4 w-4" />
+                Save Profile
+              </button>
+            </div>
+          </form>
         </div>
-      ) : (
-        <form
-          onSubmit={handleSave}
-          className="mt-4 grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2"
-        >
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600">
-              Caller Name (పేరు)
-            </label>
-            <input
-              type="text"
-              required
-              value={draft.name}
-              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600">
-              Area / Ward (ప్రాంతం)
-            </label>
-            <input
-              type="text"
-              required
-              value={draft.area}
-              onChange={(e) => setDraft({ ...draft, area: e.target.value })}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600">
-              Phone Number
-            </label>
-            <input
-              type="text"
-              value={draft.phone}
-              onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600">
-              Local Leader Name (స్థానిక నాయకుడు)
-            </label>
-            <input
-              type="text"
-              required
-              value={draft.leaderName}
-              onChange={(e) => setDraft({ ...draft, leaderName: e.target.value })}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-            />
-          </div>
-          <div className="flex justify-end sm:col-span-2">
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700"
-            >
-              <Check className="h-3.5 w-3.5" />
-              Save Profile
-            </button>
-          </div>
-        </form>
       )}
     </div>
   );

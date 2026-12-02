@@ -225,7 +225,7 @@ export function FeedbackCard({
         </div>
 
         {/* Q & A Toggle Button */}
-        <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-4">
+        <div className="mt-4 flex flex-col gap-2.5 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
           <span className="text-xs text-slate-500">
             {card.qaItems.length} questions answered ·{' '}
             {card.qaItems.filter((q) => q.hasAudio).length} voice recordings saved
@@ -234,7 +234,7 @@ export function FeedbackCard({
           <button
             type="button"
             onClick={() => setQaOpen((prev) => !prev)}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-all sm:text-sm ${
+            className={`inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition-all active:scale-98 sm:w-auto sm:py-2 ${
               qaOpen
                 ? 'bg-slate-900 text-white shadow-xs'
                 : 'bg-emerald-600 text-white shadow-xs shadow-emerald-600/20 hover:bg-emerald-700'

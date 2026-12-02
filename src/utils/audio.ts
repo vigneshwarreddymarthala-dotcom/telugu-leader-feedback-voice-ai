@@ -2,9 +2,9 @@ export function getSupportedAudioMimeType(): string {
   const candidates = [
     'audio/webm;codecs=opus',
     'audio/webm',
-    'audio/mp4',
     'audio/ogg;codecs=opus',
     'audio/ogg',
+    'audio/mp4',
   ];
   for (const mime of candidates) {
     if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(mime)) {
@@ -27,6 +27,78 @@ export function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+/**
+ * Converts Safari/iOS audio/mp4 (or other non-Opus) blobs into 16kHz mono PCM WAV
+ * so Google Cloud Speech-to-Text transcribes Safari recordings cleanly.
+ */
+export async function ensureSttCompatibleBlob(
+  blob: Blob,
+  mimeType: string
+): Promise<{ blob: Blob; mimeType: string }> {
+  const lower = (mimeType || blob.type || '').toLowerCase();
+  if (lower.includes('webm') || lower.includes('ogg') || lower.includes('wav')) {
+    return { blob, mimeType: lower || 'audio/webm' };
+  }
+
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext })
+        .webkitAudioContext;
+    const arrayBuf = await blob.arrayBuffer();
+    const decodeCtx = new AudioCtx();
+    const decoded = await decodeCtx.decodeAudioData(arrayBuf.slice(0));
+    await decodeCtx.close();
+
+    const targetRate = 16000;
+    const offline = new OfflineAudioContext(
+      1,
+      Math.max(1, Math.ceil(decoded.duration * targetRate)),
+      targetRate
+    );
+    const source = offline.createBufferSource();
+    source.buffer = decoded;
+    source.connect(offline.destination);
+    source.start(0);
+    const rendered = await offline.startRendering();
+    const samples = rendered.getChannelData(0);
+
+    const wavBuffer = new ArrayBuffer(44 + samples.length * 2);
+    const view = new DataView(wavBuffer);
+    const writeStr = (offset: number, s: string) => {
+      for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
+    };
+
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + samples.length * 2, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, targetRate, true);
+    view.setUint32(28, targetRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, samples.length * 2, true);
+
+    let offset = 44;
+    for (let i = 0; i < samples.length; i++) {
+      const clamped = Math.max(-1, Math.min(1, samples[i]));
+      view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+      offset += 2;
+    }
+
+    return {
+      blob: new Blob([wavBuffer], { type: 'audio/wav' }),
+      mimeType: 'audio/wav',
+    };
+  } catch {
+    return { blob, mimeType };
+  }
+}
+
 export function formatDuration(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds));
   const mins = Math.floor(safe / 60);
@@ -34,9 +106,6 @@ export function formatDuration(seconds: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-/**
- * Plays a short realistic dual-tone telephone ring using Web Audio API.
- */
 export async function playRingTone(durationMs = 1350): Promise<void> {
   try {
     const AudioCtx =
@@ -84,9 +153,6 @@ export async function playRingTone(durationMs = 1350): Promise<void> {
   }
 }
 
-/**
- * Fallback browser SpeechSynthesis for offline local dev if cloud TTS fails.
- */
 export function speakWithBrowserFallback(text: string): Promise<void> {
   return new Promise((resolve) => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {

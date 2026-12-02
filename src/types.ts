@@ -7,8 +7,16 @@ export interface CallerProfile {
   constituency?: string;
 }
 
+export interface QuestionTemplate {
+  id: string;
+  labelTelugu: string;
+  labelEnglish: string;
+  textTelugu: string;
+  textEnglish: string;
+}
+
 export interface InterviewQuestion {
-  id: 'intro' | 'support' | 'performance' | 'additional';
+  id: string;
   order: number;
   labelTelugu: string;
   labelEnglish: string;

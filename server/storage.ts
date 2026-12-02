@@ -1,7 +1,8 @@
 import { Firestore } from '@google-cloud/firestore';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { CallerProfile } from './questions.js';
+import type { CallerProfile, QuestionTemplate } from './questions.js';
+import { DEFAULT_QUESTION_TEMPLATES } from './questions.js';
 import type { FeedbackSummaryResult } from './gcp.js';
 
 export interface StoredQAItem {
@@ -49,8 +50,10 @@ const PROJECT_ID =
   'telugu-promo-voice';
 
 const COLLECTION = 'leader_feedback_cards';
+const CONFIG_COLLECTION = 'leader_feedback_config';
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const CARDS_FILE = path.join(DATA_DIR, 'cards.json');
+const QUESTIONS_FILE = path.join(DATA_DIR, 'questions.json');
 const AUDIO_DIR = path.join(DATA_DIR, 'audio');
 
 let firestore: Firestore | null = null;
@@ -195,6 +198,60 @@ export async function deleteFeedbackCard(cardId: string): Promise<void> {
   const cards = await readLocalCards();
   const filtered = cards.filter((c) => c.id !== cardId);
   await writeLocalCards(filtered);
+}
+
+export async function getQuestionTemplates(): Promise<QuestionTemplate[]> {
+  if (firestoreAvailable !== false) {
+    try {
+      const db = getFirestore();
+      const doc = await db.collection(CONFIG_COLLECTION).doc('questions').get();
+      firestoreAvailable = true;
+      if (doc.exists) {
+        const data = doc.data() as { templates?: QuestionTemplate[] };
+        if (Array.isArray(data.templates) && data.templates.length > 0) {
+          return data.templates;
+        }
+      }
+      return DEFAULT_QUESTION_TEMPLATES;
+    } catch (err) {
+      console.warn('Firestore getQuestionTemplates failed, falling back to local:', err);
+      firestoreAvailable = false;
+    }
+  }
+
+  try {
+    const raw = await fs.readFile(QUESTIONS_FILE, 'utf-8');
+    const parsed = JSON.parse(raw) as QuestionTemplate[];
+    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+  } catch {
+    // use defaults
+  }
+  return DEFAULT_QUESTION_TEMPLATES;
+}
+
+export async function saveQuestionTemplates(
+  templates: QuestionTemplate[]
+): Promise<QuestionTemplate[]> {
+  const sanitized = templates.length > 0 ? templates : DEFAULT_QUESTION_TEMPLATES;
+
+  if (firestoreAvailable !== false) {
+    try {
+      const db = getFirestore();
+      await db.collection(CONFIG_COLLECTION).doc('questions').set({
+        templates: sanitized,
+        updatedAt: new Date().toISOString(),
+      });
+      firestoreAvailable = true;
+      return sanitized;
+    } catch (err) {
+      console.warn('Firestore saveQuestionTemplates failed, falling back to local:', err);
+      firestoreAvailable = false;
+    }
+  }
+
+  await ensureLocalDirs();
+  await fs.writeFile(QUESTIONS_FILE, JSON.stringify(sanitized, null, 2), 'utf-8');
+  return sanitized;
 }
 
 export function getStorageMode(): string {

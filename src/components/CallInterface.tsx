@@ -15,10 +15,12 @@ import type {
   CallerProfile,
   FeedbackCardRecord,
   InterviewQuestion,
+  QuestionTemplate,
   VoiceSettings,
 } from '../types';
 import {
   blobToBase64,
+  ensureSttCompatibleBlob,
   formatDuration,
   getSupportedAudioMimeType,
   playRingTone,
@@ -54,6 +56,7 @@ interface RecordedAnswerDraft {
 interface CallInterfaceProps {
   profile: CallerProfile;
   settings: VoiceSettings;
+  questionTemplates: QuestionTemplate[];
   onCardCreated: (card: FeedbackCardRecord) => void;
   onViewAllCards: () => void;
   onCallActiveChange: (active: boolean) => void;
@@ -62,6 +65,7 @@ interface CallInterfaceProps {
 export function CallInterface({
   profile,
   settings,
+  questionTemplates,
   onCardCreated,
   onViewAllCards,
   onCallActiveChange,
@@ -452,7 +456,11 @@ export function CallInterface({
         setPhase('transcribing');
         setStatusNote('Saving your voice & transcribing Telugu answer...');
 
-        const audioBase64 = await blobToBase64(recording.blob);
+        const preparedAudio = await ensureSttCompatibleBlob(
+          recording.blob,
+          recording.mimeType
+        );
+        const audioBase64 = await blobToBase64(preparedAudio.blob);
         let answerTelugu = 'సమాధానం నమోదైంది';
         let answerEnglish = 'Answer recorded';
         let extractedName: string | null = null;
@@ -464,7 +472,7 @@ export function CallInterface({
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               audioBase64,
-              mimeType: recording.mimeType,
+              mimeType: preparedAudio.mimeType,
               questionId: q.id,
               questionTelugu: q.textTelugu,
               questionEnglish: q.textEnglish,
@@ -495,7 +503,7 @@ export function CallInterface({
           answerTelugu,
           answerEnglish,
           audioBase64,
-          mimeType: recording.mimeType,
+          mimeType: preparedAudio.mimeType,
           audioDurationSec: recording.durationSec,
           extractedName,
           extractedArea,
@@ -628,17 +636,17 @@ export function CallInterface({
                   <span>Telugu AI Voice Feedback Call</span>
                 </div>
 
-                <h2 className="font-telugu mt-2 max-w-xl text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                <h2 className="font-telugu mt-2 max-w-xl text-xl font-bold tracking-tight text-white sm:text-3xl">
                   స్థానిక నాయకుడిపై మీ అభిప్రాయం చెప్పండి
                 </h2>
-                <p className="mt-2 max-w-md text-sm text-slate-300">
-                  Press <strong className="text-white">Ring</strong> to connect with the
-                  Telugu AI voice agent. It will ask 4 quick questions, record your voice
-                  answers, and generate a complete Feedback Card automatically.
+                <p className="mt-1.5 max-w-md text-xs text-slate-300 sm:text-sm">
+                  Tap <strong className="text-white">Ring</strong> to connect to the Telugu
+                  AI agent ({questionTemplates.length || 4} questions). Your voice answers
+                  will automatically create a Feedback Card.
                 </p>
 
                 {/* Big Pulsing Ring Button */}
-                <div className="relative my-10 flex items-center justify-center">
+                <div className="relative my-8 flex items-center justify-center sm:my-10">
                   <span className="animate-ring-pulse absolute h-32 w-32 rounded-full bg-emerald-500/35" />
                   <span className="animate-ring-pulse-delayed absolute h-32 w-32 rounded-full bg-emerald-400/25" />
                   <button
@@ -656,25 +664,30 @@ export function CallInterface({
                   </button>
                 </div>
 
-                {/* 4 Questions Preview */}
-                <div className="grid w-full max-w-2xl grid-cols-2 gap-2.5 text-left sm:grid-cols-4">
-                  {[
-                    { n: 'Q1', te: 'పేరు & ప్రాంతం', en: 'Name & Area' },
-                    { n: 'Q2', te: 'నాయకుడి మద్దతు', en: 'Leader Support' },
-                    { n: 'Q3', te: 'పనితీరు', en: 'Performance' },
-                    { n: 'Q4', te: 'ఇతర మాటలు', en: 'Anything Else' },
-                  ].map((step) => (
+                {/* Live Admin-Configured Questions Preview */}
+                <div className="grid w-full max-w-2xl grid-cols-2 gap-2 text-left sm:grid-cols-4">
+                  {(questionTemplates.length > 0
+                    ? questionTemplates
+                    : [
+                        { id: '1', labelTelugu: 'పేరు & ప్రాంతం', labelEnglish: 'Name & Area' },
+                        { id: '2', labelTelugu: 'నాయకుడి మద్దతు', labelEnglish: 'Leader Support' },
+                        { id: '3', labelTelugu: 'పనితీరు', labelEnglish: 'Performance' },
+                        { id: '4', labelTelugu: 'ఇతర మాటలు', labelEnglish: 'Anything Else' },
+                      ]
+                  ).map((step, i) => (
                     <div
-                      key={step.n}
-                      className="rounded-xl border border-white/10 bg-white/5 p-3"
+                      key={step.id}
+                      className="rounded-xl border border-white/10 bg-white/5 p-2.5 sm:p-3"
                     >
                       <span className="text-[10px] font-bold text-emerald-400">
-                        {step.n}
+                        Q{i + 1}
                       </span>
-                      <div className="font-telugu mt-0.5 text-xs font-semibold text-white">
-                        {step.te}
+                      <div className="font-telugu mt-0.5 truncate text-xs font-semibold text-white">
+                        {step.labelTelugu}
                       </div>
-                      <div className="text-[11px] text-slate-400">{step.en}</div>
+                      <div className="truncate text-[11px] text-slate-400">
+                        {step.labelEnglish}
+                      </div>
                     </div>
                   ))}
                 </div>

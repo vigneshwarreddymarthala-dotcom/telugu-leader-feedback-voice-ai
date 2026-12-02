@@ -3,19 +3,27 @@ import cors from 'cors';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildInterviewQuestions, type CallerProfile } from './questions.js';
+import {
+  buildInterviewQuestions,
+  DEFAULT_QUESTION_TEMPLATES,
+  type CallerProfile,
+  type QuestionTemplate,
+} from './questions.js';
 import {
   generateFeedbackSummary,
   getGcpConfigInfo,
   synthesizeTeluguSpeech,
   transcribeTeluguAudio,
+  translateText,
 } from './gcp.js';
 import {
   deleteFeedbackCard,
   getAudioClip,
+  getQuestionTemplates,
   getStorageMode,
   listFeedbackCards,
   saveFeedbackCard,
+  saveQuestionTemplates,
   type AudioClipData,
   type FeedbackCardRecord,
   type StoredQAItem,
@@ -40,9 +48,83 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-app.post('/api/questions', (req, res) => {
+app.get('/api/admin/questions', async (_req, res) => {
+  try {
+    const templates = await getQuestionTemplates();
+    res.json({ templates });
+  } catch (err) {
+    console.error('Get questions error:', err);
+    res.status(500).json({ error: 'Failed to load questions' });
+  }
+});
+
+app.put('/api/admin/questions', async (req, res) => {
+  try {
+    const incoming = req.body?.templates;
+    if (!Array.isArray(incoming) || incoming.length === 0) {
+      res.status(400).json({ error: 'At least one question is required' });
+      return;
+    }
+
+    const enriched: QuestionTemplate[] = [];
+    for (let i = 0; i < incoming.length; i++) {
+      const q = incoming[i] as Partial<QuestionTemplate>;
+      let textTelugu = (q.textTelugu || '').trim();
+      let textEnglish = (q.textEnglish || '').trim();
+
+      if (!textTelugu && !textEnglish) continue;
+
+      // Auto-translate whichever side the admin left empty!
+      if (!textTelugu && textEnglish) {
+        textTelugu = await translateText(textEnglish, 'te', 'en');
+      } else if (!textEnglish && textTelugu) {
+        textEnglish = await translateText(textTelugu, 'en', 'te');
+      }
+
+      let labelEnglish = (q.labelEnglish || '').trim();
+      let labelTelugu = (q.labelTelugu || '').trim();
+      if (!labelEnglish && labelTelugu) {
+        labelEnglish = await translateText(labelTelugu, 'en', 'te');
+      } else if (!labelTelugu && labelEnglish) {
+        labelTelugu = await translateText(labelEnglish, 'te', 'en');
+      }
+
+      enriched.push({
+        id: q.id?.trim() || `custom_${Date.now()}_${i}`,
+        labelTelugu: labelTelugu || `ప్రశ్న ${i + 1}`,
+        labelEnglish: labelEnglish || `Question ${i + 1}`,
+        textTelugu,
+        textEnglish,
+      });
+    }
+
+    if (enriched.length === 0) {
+      res.status(400).json({ error: 'Questions cannot be empty' });
+      return;
+    }
+
+    const saved = await saveQuestionTemplates(enriched);
+    res.json({ templates: saved });
+  } catch (err) {
+    console.error('Save questions error:', err);
+    res.status(500).json({ error: 'Failed to save questions' });
+  }
+});
+
+app.post('/api/admin/questions/reset', async (_req, res) => {
+  try {
+    const saved = await saveQuestionTemplates(DEFAULT_QUESTION_TEMPLATES);
+    res.json({ templates: saved });
+  } catch (err) {
+    console.error('Reset questions error:', err);
+    res.status(500).json({ error: 'Failed to reset questions' });
+  }
+});
+
+app.post('/api/questions', async (req, res) => {
   const profile = (req.body?.profile || {}) as CallerProfile;
-  const payload = buildInterviewQuestions(profile);
+  const templates = await getQuestionTemplates();
+  const payload = buildInterviewQuestions(profile, templates);
   res.json(payload);
 });
 
