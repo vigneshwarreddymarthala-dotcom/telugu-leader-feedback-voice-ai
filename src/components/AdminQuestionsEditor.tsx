@@ -15,11 +15,13 @@ import type { QuestionTemplate } from '../types';
 
 interface AdminQuestionsEditorProps {
   templates: QuestionTemplate[];
+  adminToken: string;
   onTemplatesSaved: (next: QuestionTemplate[]) => void;
 }
 
 export function AdminQuestionsEditor({
   templates,
+  adminToken,
   onTemplatesSaved,
 }: AdminQuestionsEditorProps) {
   const [drafts, setDrafts] = useState<QuestionTemplate[]>(templates);
@@ -38,7 +40,10 @@ export function AdminQuestionsEditor({
     try {
       const res = await fetch('/api/admin/questions', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-token': adminToken,
+        },
         body: JSON.stringify({ templates: nextList }),
       });
       if (!res.ok) {
@@ -103,7 +108,10 @@ export function AdminQuestionsEditor({
     setSaving(true);
     setError(null);
     try {
-      const res = await fetch('/api/admin/questions/reset', { method: 'POST' });
+      const res = await fetch('/api/admin/questions/reset', {
+        method: 'POST',
+        headers: { 'x-admin-token': adminToken },
+      });
       if (!res.ok) throw new Error('Could not reset questions');
       const data = await res.json();
       setDrafts(data.templates);

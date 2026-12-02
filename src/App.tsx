@@ -1,8 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
-import { PhoneCall, ShieldCheck, ListChecks, Settings } from 'lucide-react';
+import {
+  ShieldCheck,
+  ListChecks,
+  Share2,
+  Settings,
+  Lock,
+  PhoneCall,
+  CheckCircle2,
+  History,
+  Inbox,
+} from 'lucide-react';
 import { Header } from './components/Header';
 import { ProfileBar } from './components/ProfileBar';
 import { CallInterface } from './components/CallInterface';
+import { FeedbackCard } from './components/FeedbackCard';
 import { FeedbackDashboard } from './components/FeedbackDashboard';
 import { SettingsModal } from './components/SettingsModal';
 import { DEFAULT_PROFILES } from './data/profiles';
@@ -14,6 +25,7 @@ import type {
 } from './types';
 
 const SETTINGS_STORAGE_KEY = 'prajavoice_settings_v1';
+const CITIZEN_HISTORY_KEY = 'prajavoice_citizen_history_v1';
 
 const DEFAULT_SETTINGS: VoiceSettings = {
   provider: 'google',
@@ -34,12 +46,59 @@ function loadInitialSettings(): VoiceSettings {
   }
 }
 
+function loadCitizenHistory(): FeedbackCardRecord[] {
+  try {
+    const raw = localStorage.getItem(CITIZEN_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function parseRoute(): {
+  isAdminRoute: boolean;
+  adminToken: string;
+  initialArea?: string;
+  initialLeader?: string;
+} {
+  const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
+  const params = new URLSearchParams(window.location.search);
+
+  const match = pathname.match(/^\/admin\/([^/]+)$/);
+  if (match) {
+    return { isAdminRoute: true, adminToken: decodeURIComponent(match[1]) };
+  }
+  if (pathname === '/admin') {
+    return { isAdminRoute: true, adminToken: params.get('key') || '' };
+  }
+
+  return {
+    isAdminRoute: false,
+    adminToken: '',
+    initialArea: params.get('area') || undefined,
+    initialLeader: params.get('leader') || undefined,
+  };
+}
+
 export function App() {
-  const [activeTab, setActiveTab] = useState<'call' | 'admin'>('call');
+  const route = parseRoute();
+  const [adminAuthorized, setAdminAuthorized] = useState<boolean | null>(
+    route.isAdminRoute ? null : false
+  );
   const [adminSubTab, setAdminSubTab] = useState<'feedback' | 'questions'>(
     'feedback'
   );
-  const [profile, setProfile] = useState<CallerProfile>(DEFAULT_PROFILES[0]);
+  const [citizenTab, setCitizenTab] = useState<'call' | 'history'>('call');
+  const [myHistory, setMyHistory] =
+    useState<FeedbackCardRecord[]>(loadCitizenHistory);
+  const [profile, setProfile] = useState<CallerProfile>(() => {
+    const base = { ...DEFAULT_PROFILES[0] };
+    if (route.initialArea) base.area = route.initialArea;
+    if (route.initialLeader) base.leaderName = route.initialLeader;
+    return base;
+  });
   const [settings, setSettings] = useState<VoiceSettings>(loadInitialSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [cards, setCards] = useState<FeedbackCardRecord[]>([]);
@@ -48,6 +107,7 @@ export function App() {
   );
   const [loadingCards, setLoadingCards] = useState(true);
   const [callActive, setCallActive] = useState(false);
+  const [copyToast, setCopyToast] = useState<string | null>(null);
 
   const handleSettingsChange = (next: VoiceSettings) => {
     setSettings(next);
@@ -58,45 +118,83 @@ export function App() {
     }
   };
 
-  const fetchInitialData = useCallback(async () => {
-    try {
-      setLoadingCards(true);
-      const [cardsRes, qRes] = await Promise.all([
-        fetch('/api/feedback'),
-        fetch('/api/admin/questions'),
-      ]);
-      if (cardsRes.ok) {
-        const data = await cardsRes.json();
-        setCards(Array.isArray(data.cards) ? data.cards : []);
+  const handleCitizenCardCreated = (card: FeedbackCardRecord) => {
+    setMyHistory((prev) => {
+      const next = [card, ...prev.filter((c) => c.id !== card.id)].slice(0, 30);
+      try {
+        localStorage.setItem(CITIZEN_HISTORY_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage quota
       }
+      return next;
+    });
+  };
+
+  const loadAppData = useCallback(async () => {
+    try {
+      const qRes = await fetch('/api/admin/questions');
       if (qRes.ok) {
         const qData = await qRes.json();
         setQuestionTemplates(Array.isArray(qData.templates) ? qData.templates : []);
       }
+
+      if (route.isAdminRoute) {
+        setLoadingCards(true);
+        const verifyRes = await fetch('/api/admin/verify', {
+          headers: { 'x-admin-token': route.adminToken },
+        });
+        if (!verifyRes.ok) {
+          setAdminAuthorized(false);
+          setLoadingCards(false);
+          return;
+        }
+        setAdminAuthorized(true);
+
+        const cardsRes = await fetch('/api/feedback', {
+          headers: { 'x-admin-token': route.adminToken },
+        });
+        if (cardsRes.ok) {
+          const data = await cardsRes.json();
+          setCards(Array.isArray(data.cards) ? data.cards : []);
+        }
+        setLoadingCards(false);
+      } else {
+        setLoadingCards(false);
+      }
     } catch {
-      // keep existing state
-    } finally {
       setLoadingCards(false);
+      if (route.isAdminRoute) setAdminAuthorized(false);
     }
-  }, []);
+  }, [route.isAdminRoute, route.adminToken]);
 
   useEffect(() => {
-    fetchInitialData();
-  }, [fetchInitialData]);
-
-  const handleCardCreated = (card: FeedbackCardRecord) => {
-    setCards((prev) => [card, ...prev.filter((c) => c.id !== card.id)]);
-  };
+    loadAppData();
+  }, [loadAppData]);
 
   const handleDeleteCard = async (id: string) => {
     setCards((prev) => prev.filter((c) => c.id !== id));
     try {
       await fetch(`/api/feedback/${encodeURIComponent(id)}`, {
         method: 'DELETE',
+        headers: { 'x-admin-token': route.adminToken },
       });
     } catch {
       // ignore
     }
+  };
+
+  const handleCopyCitizenLink = (area?: string, leader?: string) => {
+    const url = new URL(window.location.origin + '/');
+    if (area) url.searchParams.set('area', area);
+    if (leader) url.searchParams.set('leader', leader);
+    const link = url.toString();
+    navigator.clipboard?.writeText(link).catch(() => {});
+    setCopyToast(
+      leader
+        ? `Copied citizen link for ${leader}!`
+        : 'Copied public Citizen Call link!'
+    );
+    setTimeout(() => setCopyToast(null), 2800);
   };
 
   const voiceProviderLabel =
@@ -104,108 +202,276 @@ export function App() {
       ? 'ElevenLabs Telugu'
       : 'Google Cloud Telugu';
 
-  return (
-    <div className="min-h-screen bg-slate-50 pb-24 text-slate-900 sm:pb-10">
-      <Header
-        activeTab={activeTab}
-        onTabChange={(tab) => setActiveTab(tab)}
-        cardsCount={cards.length}
-        onOpenSettings={() => setSettingsOpen(true)}
-        voiceProviderLabel={voiceProviderLabel}
-      />
-
-      <main className="mx-auto max-w-4xl px-4 py-4 sm:px-6 sm:py-7">
-        {activeTab === 'call' ? (
-          <div className="space-y-4">
-            <ProfileBar
-              profile={profile}
-              onChangeProfile={setProfile}
-              disabled={callActive}
-            />
-            <CallInterface
-              profile={profile}
-              settings={settings}
-              questionTemplates={questionTemplates}
-              onCardCreated={handleCardCreated}
-              onViewAllCards={() => {
-                setActiveTab('admin');
-                setAdminSubTab('feedback');
-              }}
-              onCallActiveChange={setCallActive}
-            />
+  // Restricted Admin Route with invalid/missing secret key
+  if (route.isAdminRoute && adminAuthorized === false) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-6 text-center">
+        <div className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-7 shadow-sm">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-900 text-emerald-400">
+            <Lock className="h-7 w-7" />
           </div>
-        ) : (
+          <h1 className="mt-4 text-lg font-extrabold text-slate-900">
+            Private Admin Panel
+          </h1>
+          <p className="mt-2 text-xs leading-relaxed text-slate-500">
+            This page requires the private Admin link. Citizens can use the public
+            voice call link instead.
+          </p>
+          <a
+            href="/"
+            className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700"
+          >
+            <PhoneCall className="h-4 w-4" />
+            Go to Citizen Voice Call
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  if (route.isAdminRoute && adminAuthorized === null) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm font-medium text-slate-500">
+        Verifying Admin access...
+      </div>
+    );
+  }
+
+  // ADMIN PORTAL (Only accessible via secret /admin/<key> link)
+  if (route.isAdminRoute && adminAuthorized) {
+    return (
+      <div className="min-h-screen bg-slate-50 pb-24 text-slate-900 sm:pb-10">
+        <Header
+          mode="admin"
+          onOpenSettings={() => setSettingsOpen(true)}
+          voiceProviderLabel={voiceProviderLabel}
+          onCopyCitizenLink={() => handleCopyCitizenLink()}
+        />
+
+        {copyToast && (
+          <div className="mx-auto mt-3 max-w-4xl px-4 sm:px-6">
+            <div className="flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>{copyToast}</span>
+            </div>
+          </div>
+        )}
+
+        <main className="mx-auto max-w-4xl px-4 py-4 sm:px-6 sm:py-7">
           <FeedbackDashboard
             cards={cards}
             loading={loadingCards}
             displayLang={settings.displayLang}
+            adminToken={route.adminToken}
             adminSubTab={adminSubTab}
             onAdminSubTabChange={setAdminSubTab}
             questionTemplates={questionTemplates}
             onQuestionTemplatesSaved={setQuestionTemplates}
             onDeleteCard={handleDeleteCard}
-            onStartNewCall={() => setActiveTab('call')}
+            onCopyCitizenLink={handleCopyCitizenLink}
           />
-        )}
-      </main>
+        </main>
 
-      {/* Mobile-First Fixed Bottom Navigation Bar */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:hidden">
-        <div className="grid grid-cols-4 gap-1">
+        {/* Admin Mobile Bottom Bar */}
+        <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:hidden">
+          <div className="grid grid-cols-4 gap-1">
+            <button
+              type="button"
+              onClick={() => setAdminSubTab('feedback')}
+              className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold transition ${
+                adminSubTab === 'feedback'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-500'
+              }`}
+            >
+              <ShieldCheck className="h-5 w-5" />
+              <span>Feedback</span>
+              {cards.length > 0 && (
+                <span className="absolute top-1 right-3 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-500 px-1 text-[9px] font-extrabold text-white">
+                  {cards.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAdminSubTab('questions')}
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold transition ${
+                adminSubTab === 'questions'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-500'
+              }`}
+            >
+              <ListChecks className="h-5 w-5" />
+              <span>Questions</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleCopyCitizenLink()}
+              className="flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold text-emerald-700 active:bg-emerald-50"
+            >
+              <Share2 className="h-5 w-5" />
+              <span>Share Link</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold text-slate-500 active:bg-slate-100"
+            >
+              <Settings className="h-5 w-5" />
+              <span>Voice</span>
+            </button>
+          </div>
+        </nav>
+
+        <SettingsModal
+          open={settingsOpen}
+          settings={settings}
+          onChange={handleSettingsChange}
+          onClose={() => setSettingsOpen(false)}
+        />
+      </div>
+    );
+  }
+
+  // PUBLIC CITIZEN PORTAL (Profile + Ring + His Own Feedback History — ZERO Admin links)
+  return (
+    <div className="min-h-screen bg-slate-50 pb-24 text-slate-900 sm:pb-10">
+      <Header
+        mode="citizen"
+        onOpenSettings={() => setSettingsOpen(true)}
+        voiceProviderLabel={voiceProviderLabel}
+      />
+
+      <main className="mx-auto max-w-2xl px-4 py-4 sm:px-6 sm:py-6">
+        {/* Desktop Segmented Switcher for Citizen: Ring Call vs My History */}
+        <div className="mb-4 hidden grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/70 p-1 sm:grid">
           <button
             type="button"
-            onClick={() => setActiveTab('call')}
+            onClick={() => setCitizenTab('call')}
+            className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-bold transition ${
+              citizenTab === 'call'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <PhoneCall className="h-4 w-4 text-emerald-600" />
+            <span>Ring AI Call</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setCitizenTab('history')}
+            className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-bold transition ${
+              citizenTab === 'history'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <History className="h-4 w-4 text-indigo-600" />
+            <span>My Feedback History ({myHistory.length})</span>
+          </button>
+        </div>
+
+        <div className="space-y-4">
+          <ProfileBar
+            profile={profile}
+            onChangeProfile={setProfile}
+            disabled={callActive}
+          />
+
+          {citizenTab === 'call' ? (
+            <CallInterface
+              profile={profile}
+              settings={settings}
+              questionTemplates={questionTemplates}
+              onCardCreated={handleCitizenCardCreated}
+              onCallActiveChange={setCallActive}
+            />
+          ) : (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="font-telugu text-base font-bold text-slate-900">
+                  My Feedback History · నా ఫీడ్‌బ్యాక్ ({myHistory.length})
+                </h2>
+              </div>
+
+              {myHistory.length === 0 ? (
+                <div className="flex flex-col items-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+                    <Inbox className="h-6 w-6" />
+                  </div>
+                  <h3 className="mt-3 text-base font-bold text-slate-900">
+                    No Calls Recorded Yet
+                  </h3>
+                  <p className="mt-1 max-w-xs text-xs text-slate-500">
+                    Tap Ring to speak with the Telugu AI agent. Your completed
+                    Feedback Cards with Q&amp;A and voice clips will be saved here.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setCitizenTab('call')}
+                    className="mt-4 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700"
+                  >
+                    <PhoneCall className="h-4 w-4" />
+                    Go to Ring Call
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {myHistory.map((card) => (
+                    <FeedbackCard
+                      key={card.id}
+                      card={card}
+                      displayLang={settings.displayLang}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </main>
+
+      {/* Citizen Mobile-First Bottom Bar (Call, My History, Voice — NO Admin) */}
+      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-3 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:hidden">
+        <div className="grid grid-cols-3 gap-1.5">
+          <button
+            type="button"
+            onClick={() => setCitizenTab('call')}
             className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold transition ${
-              activeTab === 'call'
+              citizenTab === 'call'
                 ? 'bg-emerald-50 text-emerald-700'
                 : 'text-slate-500'
             }`}
           >
             <PhoneCall className="h-5 w-5" />
-            <span>Call</span>
+            <span>Ring Call</span>
           </button>
 
           <button
             type="button"
-            onClick={() => {
-              setActiveTab('admin');
-              setAdminSubTab('feedback');
-            }}
+            onClick={() => setCitizenTab('history')}
             className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold transition ${
-              activeTab === 'admin' && adminSubTab === 'feedback'
+              citizenTab === 'history'
                 ? 'bg-slate-900 text-white'
                 : 'text-slate-500'
             }`}
           >
-            <ShieldCheck className="h-5 w-5" />
-            <span>Admin</span>
-            {cards.length > 0 && (
-              <span className="absolute top-1 right-3 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-500 px-1 text-[9px] font-extrabold text-white">
-                {cards.length}
+            <History className="h-5 w-5" />
+            <span>My History</span>
+            {myHistory.length > 0 && (
+              <span className="absolute top-1 right-6 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-500 px-1 text-[9px] font-extrabold text-white">
+                {myHistory.length}
               </span>
             )}
           </button>
 
           <button
             type="button"
-            onClick={() => {
-              setActiveTab('admin');
-              setAdminSubTab('questions');
-            }}
-            className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold transition ${
-              activeTab === 'admin' && adminSubTab === 'questions'
-                ? 'bg-slate-900 text-white'
-                : 'text-slate-500'
-            }`}
-          >
-            <ListChecks className="h-5 w-5" />
-            <span>Questions</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => setSettingsOpen(true)}
-            className="flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold text-slate-500 transition active:bg-slate-100"
+            className="flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-bold text-slate-500 active:bg-slate-100"
           >
             <Settings className="h-5 w-5" />
             <span>Voice</span>

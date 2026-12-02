@@ -26,12 +26,13 @@ interface FeedbackDashboardProps {
   cards: FeedbackCardRecord[];
   loading: boolean;
   displayLang: DisplayLang;
+  adminToken: string;
   adminSubTab: 'feedback' | 'questions';
   onAdminSubTabChange: (sub: 'feedback' | 'questions') => void;
   questionTemplates: QuestionTemplate[];
   onQuestionTemplatesSaved: (next: QuestionTemplate[]) => void;
   onDeleteCard: (id: string) => void;
-  onStartNewCall: () => void;
+  onCopyCitizenLink: (location?: string, leader?: string) => void;
 }
 
 interface LeaderSummary {
@@ -46,12 +47,13 @@ export function FeedbackDashboard({
   cards,
   loading,
   displayLang,
+  adminToken,
   adminSubTab,
   onAdminSubTabChange,
   questionTemplates,
   onQuestionTemplatesSaved,
   onDeleteCard,
-  onStartNewCall,
+  onCopyCitizenLink,
 }: FeedbackDashboardProps) {
   const [selectedLocation, setSelectedLocation] = useState<string>('ALL');
   const [selectedLeader, setSelectedLeader] = useState<string>('ALL');
@@ -195,6 +197,7 @@ export function FeedbackDashboard({
       {adminSubTab === 'questions' ? (
         <AdminQuestionsEditor
           templates={questionTemplates}
+          adminToken={adminToken}
           onTemplatesSaved={onQuestionTemplatesSaved}
         />
       ) : (
@@ -438,11 +441,16 @@ export function FeedbackDashboard({
                 </p>
                 <button
                   type="button"
-                  onClick={onStartNewCall}
+                  onClick={() =>
+                    onCopyCitizenLink(
+                      selectedLocation !== 'ALL' ? selectedLocation : undefined,
+                      selectedLeader !== 'ALL' ? selectedLeader : undefined
+                    )
+                  }
                   className="mt-4 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700"
                 >
                   <PhoneCall className="h-4 w-4" />
-                  Start Citizen Call
+                  Copy Citizen Test Link
                 </button>
               </div>
             ) : (

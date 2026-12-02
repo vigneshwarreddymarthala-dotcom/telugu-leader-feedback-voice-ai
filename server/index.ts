@@ -34,6 +34,20 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = Number(process.env.PORT) || 8080;
+const ADMIN_ACCESS_KEY = (process.env.ADMIN_ACCESS_KEY || 'pv-9482').trim();
+
+function requireAdmin(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+) {
+  const token = (req.header('x-admin-token') || '').trim();
+  if (token !== ADMIN_ACCESS_KEY) {
+    res.status(403).json({ error: 'Admin access required' });
+    return;
+  }
+  next();
+}
 
 app.use(cors());
 app.use(express.json({ limit: '25mb' }));
@@ -48,6 +62,10 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+app.get('/api/admin/verify', requireAdmin, (_req, res) => {
+  res.json({ ok: true });
+});
+
 app.get('/api/admin/questions', async (_req, res) => {
   try {
     const templates = await getQuestionTemplates();
@@ -58,7 +76,7 @@ app.get('/api/admin/questions', async (_req, res) => {
   }
 });
 
-app.put('/api/admin/questions', async (req, res) => {
+app.put('/api/admin/questions', requireAdmin, async (req, res) => {
   try {
     const incoming = req.body?.templates;
     if (!Array.isArray(incoming) || incoming.length === 0) {
@@ -111,7 +129,7 @@ app.put('/api/admin/questions', async (req, res) => {
   }
 });
 
-app.post('/api/admin/questions/reset', async (_req, res) => {
+app.post('/api/admin/questions/reset', requireAdmin, async (_req, res) => {
   try {
     const saved = await saveQuestionTemplates(DEFAULT_QUESTION_TEMPLATES);
     res.json({ templates: saved });
@@ -293,7 +311,7 @@ app.post('/api/feedback', async (req, res) => {
   }
 });
 
-app.get('/api/feedback', async (_req, res) => {
+app.get('/api/feedback', requireAdmin, async (_req, res) => {
   try {
     const cards = await listFeedbackCards();
     res.json({ cards, storage: getStorageMode() });
@@ -331,9 +349,10 @@ app.get('/api/feedback/:id/audio/:index', async (req, res) => {
   }
 });
 
-app.delete('/api/feedback/:id', async (req, res) => {
+app.delete('/api/feedback/:id', requireAdmin, async (req, res) => {
   try {
-    await deleteFeedbackCard(req.params.id);
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    await deleteFeedbackCard(id);
     res.json({ ok: true });
   } catch (err) {
     console.error('Delete feedback error:', err);

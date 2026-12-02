@@ -58,7 +58,6 @@ interface CallInterfaceProps {
   settings: VoiceSettings;
   questionTemplates: QuestionTemplate[];
   onCardCreated: (card: FeedbackCardRecord) => void;
-  onViewAllCards: () => void;
   onCallActiveChange: (active: boolean) => void;
 }
 
@@ -67,7 +66,6 @@ export function CallInterface({
   settings,
   questionTemplates,
   onCardCreated,
-  onViewAllCards,
   onCallActiveChange,
 }: CallInterfaceProps) {
   const [phase, setPhase] = useState<CallPhase>('idle');
@@ -859,19 +857,12 @@ export function CallInterface({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={onViewAllCards}
-                className="rounded-xl border border-emerald-300 bg-white px-3.5 py-2 text-xs font-bold text-emerald-800 transition hover:bg-emerald-50"
-              >
-                All Feedback Cards
-              </button>
-              <button
-                type="button"
                 onClick={() => {
                   setPhase('idle');
                   setCreatedCard(null);
                   setCompletedAnswers([]);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-slate-800"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white transition hover:bg-slate-800"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 New Call
